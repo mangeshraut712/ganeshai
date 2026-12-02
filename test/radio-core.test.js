@@ -174,6 +174,19 @@ test("a fully failing queue stops instead of skipping forever", () => {
   assert.equal(playbackErrorDecision({ consecutiveErrors: 2, queueLength: 3 }), "skip");
   assert.equal(playbackErrorDecision({ consecutiveErrors: 3, queueLength: 3 }), "stop");
   assert.equal(playbackErrorDecision({ consecutiveErrors: 1, queueLength: 0 }), "stop");
+  // A failing last track must not wrap to track 1 when repeat is off (matches endedAction).
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 29 }),
+    "end",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "all", index: 29 }),
+    "skip",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 10 }),
+    "skip",
+  );
 });
 
 test("keyboard shortcuts do not steal buttons, fields, sliders, tabs, or an open dialog", () => {

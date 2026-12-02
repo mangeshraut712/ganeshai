@@ -616,9 +616,15 @@ import {
     const decision = playbackErrorDecision({
       consecutiveErrors,
       queueLength: order.length,
+      repeatMode,
+      index,
     });
     if (decision === "stop") {
       showToast("None of these tracks can play right now.");
+      return;
+    }
+    if (decision === "end") {
+      showToast("End of playlist");
       return;
     }
     showToast("This track can’t play here — skipping…");
