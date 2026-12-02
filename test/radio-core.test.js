@@ -350,3 +350,19 @@ test("a single toast hides after its duration and fade", () => {
   clock.flush(280);
   assert.equal(el.hidden, true);
 });
+
+test("a failing last track ends the playlist when repeat is off, like endedAction", () => {
+  // A failing last track must not wrap to track 1 when repeat is off (matches endedAction).
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 29 }),
+    "end",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "all", index: 29 }),
+    "skip",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 10 }),
+    "skip",
+  );
+});

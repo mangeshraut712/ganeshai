@@ -151,10 +151,12 @@ Add or edit a track in `songs.js`:
 }
 ```
 
-Cover art is loaded from the corresponding YouTube thumbnail:
+Cover art is loaded from the corresponding YouTube thumbnail, at the size each surface needs
+(`default.jpg` for the player cover, `mqdefault.jpg` in the queue, `hqdefault.jpg` and
+`maxresdefault.jpg` for the lock-screen media session):
 
 ```text
-https://i.ytimg.com/vi/{VIDEO_ID}/hqdefault.jpg
+https://i.ytimg.com/vi/{VIDEO_ID}/{default|mqdefault|hqdefault|maxresdefault}.jpg
 ```
 
 Keep the first entry as the desired opening track. Shuffle is handled in the UI and does not change the curated order in `songs.js`.
