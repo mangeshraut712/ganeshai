@@ -890,6 +890,7 @@ import {
       modalOpen: Boolean(el.helpModal?.open),
       editable: Boolean(e.target?.isContentEditable),
       modifier: Boolean(e.ctrlKey || e.metaKey || e.altKey),
+      repeat: Boolean(e.repeat),
     });
     if (!action) return;
 

@@ -197,9 +197,11 @@ export function shortcutAction({
   modalOpen = false,
   editable = false,
   modifier = false,
+  repeat = false,
 }) {
   // Ctrl/Cmd/Alt combos belong to the browser (Cmd+F find, Ctrl+R reload, Cmd+S save).
-  if (modifier) return null;
+  // Auto-repeat would toggle play, skip through the queue, and stack bell oscillators.
+  if (modifier || repeat) return null;
   const tag = String(tagName).toLowerCase();
   const widget = String(role).toLowerCase();
   if (editable) return null;

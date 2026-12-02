@@ -251,6 +251,20 @@ test("browser shortcuts with Ctrl, Cmd or Alt are left to the browser", () => {
   assert.deepEqual(shortcutAction({ key: "f", tagName: "BODY" }), { type: "favorite" });
 });
 
+test("holding a key does not repeat playback, favorite, or mandap shortcuts", () => {
+  assert.equal(shortcutAction({ key: " ", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "ArrowRight", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "ArrowLeft", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "m", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "f", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "b", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "k", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "r", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutAction({ key: "s", tagName: "BODY", repeat: true }), null);
+  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play" });
+  assert.deepEqual(shortcutAction({ key: "b", tagName: "BODY" }), { type: "bell" });
+});
+
 function fakeToastElement() {
   const classes = new Set();
   return {
