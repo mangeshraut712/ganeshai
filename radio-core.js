@@ -173,7 +173,7 @@ export function previousAction({ currentTime, index, length, threshold = 3 }) {
 
 export function playbackErrorDecision({ consecutiveErrors, queueLength, repeatMode, index }) {
   if (queueLength <= 0 || consecutiveErrors >= queueLength) return "stop";
-  // Same rule as endedAction: with repeat off, skipping past the last track ends the playlist
+  // Mirrors endedAction (which reports "stop"): with repeat off, skipping past the last track ends the playlist
   // instead of wrapping back to track 1.
   if (repeatMode === "off" && Number.isInteger(index) && index >= queueLength - 1) return "end";
   return "skip";
