@@ -169,6 +169,15 @@ test("natural end, previous, and player-ready races stay on the intended track",
   );
 });
 
+test("a YouTube playback error stops the progress timer", () => {
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const start = app.indexOf("function onPlayerError");
+  const end = app.indexOf("function loadAndPlay");
+  assert.ok(start > 0 && end > start);
+  const body = app.slice(start, end);
+  assert.match(body, /stopProgressLoop\(\)/);
+});
+
 test("a fully failing queue stops instead of skipping forever", () => {
   assert.equal(playbackErrorDecision({ consecutiveErrors: 1, queueLength: 3 }), "skip");
   assert.equal(playbackErrorDecision({ consecutiveErrors: 2, queueLength: 3 }), "skip");

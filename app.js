@@ -611,6 +611,7 @@ import {
   function onPlayerError(event) {
     console.warn("YouTube error", event.data, currentSong()?.title, currentSong()?.youtubeId);
     setPlayingUI(false);
+    stopProgressLoop();
     if (skipTimer) return;
     consecutiveErrors += 1;
     const decision = playbackErrorDecision({
