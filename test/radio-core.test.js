@@ -180,12 +180,12 @@ test("keyboard shortcuts do not steal buttons, fields, sliders, tabs, or an open
   assert.equal(shortcutAction({ key: " ", tagName: "BUTTON" }), null);
   assert.equal(shortcutAction({ key: "Enter", tagName: "A" }), null);
   assert.equal(shortcutAction({ key: " ", tagName: "IMG", role: "button" }), null);
-  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY" }), { type: "toggle-play" });
+  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY" }), { type: "toggle-play", preventDefault: true });
   assert.equal(shortcutAction({ key: "ArrowRight", tagName: "INPUT" }), null);
   assert.equal(shortcutAction({ key: "m", role: "slider" }), null);
-  assert.deepEqual(shortcutAction({ key: "ArrowRight", role: "tab" }), { type: "tab", key: "ArrowRight" });
+  assert.deepEqual(shortcutAction({ key: "ArrowRight", role: "tab" }), { type: "tab", key: "ArrowRight", preventDefault: true });
   assert.equal(shortcutAction({ key: "b", modalOpen: true }), null);
-  assert.deepEqual(shortcutAction({ key: "?", modalOpen: true }), { type: "help" });
+  assert.deepEqual(shortcutAction({ key: "?", modalOpen: true }), { type: "help", preventDefault: true });
   assert.equal(moveTab("all", "ArrowRight"), "favs");
   assert.equal(moveTab("favs", "ArrowRight"), "all");
   assert.equal(moveTab("favs", "Home"), "all");
@@ -242,6 +242,14 @@ test("service worker bypasses third-party media and updates same-origin code fro
     method: "GET",
     pageOrigin: PAGE,
   }), "bypass");
+});
+
+test("arrow and space shortcuts ask the page not to scroll", () => {
+  assert.equal(shortcutAction({ key: "ArrowRight", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "ArrowLeft", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: " ", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "Home", role: "tab" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "f", tagName: "BODY" }).preventDefault, undefined);
 });
 
 test("browser shortcuts with Ctrl, Cmd or Alt are left to the browser", () => {

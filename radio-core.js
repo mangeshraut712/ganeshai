@@ -210,16 +210,16 @@ export function shortcutAction({
     return null;
   }
   if (widget === "tab" && (key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End")) {
-    return { type: "tab", key };
+    return { type: "tab", key, preventDefault: true };
   }
 
   switch (key) {
     case " ":
-      return { type: "toggle-play" };
+      return { type: "toggle-play", preventDefault: true };
     case "ArrowRight":
-      return { type: "next" };
+      return { type: "next", preventDefault: true };
     case "ArrowLeft":
-      return { type: "prev" };
+      return { type: "prev", preventDefault: true };
     case "m":
     case "M":
       return { type: "mute" };
@@ -239,7 +239,7 @@ export function shortcutAction({
     case "K":
       return { type: "shankh" };
     case "?":
-      return { type: "help" };
+      return { type: "help", preventDefault: true };
     default:
       return null;
   }
