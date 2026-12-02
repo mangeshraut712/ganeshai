@@ -476,7 +476,9 @@ import {
     const song = currentSong();
 
     return new Promise((resolve, reject) => {
+      let settled = false;
       const timer = setTimeout(() => {
+        settled = true;
         reject(new Error("YouTube player timed out"));
       }, PLAYER_READY_TIMEOUT_MS);
 
@@ -499,16 +501,19 @@ import {
           },
           events: {
             onReady: (event) => {
-              clearTimeout(timer);
-              ready = true;
-              player = event.target;
-              applyVolume();
               const latest = currentSong();
               const plan = playerReadyPlan({
                 createdVideoId: song.youtubeId,
                 currentVideoId: latest?.youtubeId,
                 userStarted,
+                superseded: settled,
               });
+              if (plan.action === "ignore") return;
+              settled = true;
+              clearTimeout(timer);
+              ready = true;
+              player = event.target;
+              applyVolume();
               if (plan.action === "load") {
                 player.loadVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
               } else if (plan.action === "cue") {
@@ -519,10 +524,14 @@ import {
               resolve({ player, switched: plan.action !== "stay" });
             },
             onStateChange,
-            onError: onPlayerError,
+            onError: (event) => {
+              if (settled && !ready) return;
+              onPlayerError(event);
+            },
           },
         });
       } catch (error) {
+        settled = true;
         clearTimeout(timer);
         reject(error);
         return;
