@@ -21,7 +21,7 @@ import {
   playerReadyPlan,
   previousAction,
   sanitizeCatalog,
-  shortcutAction,
+  shortcutKeyResult,
   watchUrl,
   createToast,
 } from "./radio-core.js";
@@ -883,7 +883,7 @@ import {
 
   // ── Keyboard ─────────────────────────────────
   function onKey(e) {
-    const action = shortcutAction({
+    const action = shortcutKeyResult({
       key: e.key,
       tagName: e.target?.tagName,
       role: e.target?.getAttribute?.("role") || "",
@@ -893,6 +893,10 @@ import {
       repeat: Boolean(e.repeat),
     });
     if (!action) return;
+    if (action.type === "suppress-repeat") {
+      e.preventDefault();
+      return;
+    }
 
     if (action.type === "tab") {
       e.preventDefault();

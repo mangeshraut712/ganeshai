@@ -21,6 +21,7 @@ import {
   previousAction,
   sanitizeCatalog,
   shortcutAction,
+  shortcutKeyResult,
   watchUrl,
   createToast,
 } from "../radio-core.js";
@@ -363,4 +364,18 @@ test("a single toast hides after its duration and fade", () => {
   assert.equal(el.hidden, false);
   clock.flush(280);
   assert.equal(el.hidden, true);
+});
+
+test("a held shortcut key is not acted on again but its default scrolling is still prevented", () => {
+  for (const key of [" ", "ArrowRight", "ArrowLeft", "m", "f", "b", "k", "r", "s"]) {
+    assert.deepEqual(shortcutKeyResult({ key, tagName: "BODY", repeat: true }), { type: "suppress-repeat" }, key);
+  }
+  assert.deepEqual(shortcutKeyResult({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play" });
+  assert.deepEqual(shortcutKeyResult({ key: "b", tagName: "BODY" }), { type: "bell" });
+  // Keys and contexts the app does not handle keep their browser default.
+  assert.equal(shortcutKeyResult({ key: "x", tagName: "BODY", repeat: true }), null);
+  assert.equal(shortcutKeyResult({ key: " ", tagName: "BODY", repeat: true, modifier: true }), null);
+  assert.equal(shortcutKeyResult({ key: " ", tagName: "INPUT", repeat: true }), null);
+  assert.equal(shortcutKeyResult({ key: " ", tagName: "DIV", editable: true, repeat: true }), null);
+  assert.equal(shortcutKeyResult({ key: " ", tagName: "BUTTON", repeat: true }), null);
 });

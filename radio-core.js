@@ -201,6 +201,8 @@ export function shortcutAction({
 }) {
   // Ctrl/Cmd/Alt combos belong to the browser (Cmd+F find, Ctrl+R reload, Cmd+S save).
   // Auto-repeat would toggle play, skip through the queue, and stack bell oscillators.
+  // Keyboard handling uses shortcutKeyResult, which still prevents the default
+  // (page scrolling) for a repeated shortcut; this function reports no action.
   if (modifier || repeat) return null;
   const tag = String(tagName).toLowerCase();
   const widget = String(role).toLowerCase();
@@ -245,6 +247,19 @@ export function shortcutAction({
     default:
       return null;
   }
+}
+
+/**
+ * Keyboard-event decision. Same as shortcutAction, except that an auto-repeat of
+ * a shortcut the app handles comes back as "suppress-repeat": the action must
+ * not run again, but the key's default (Space or arrow keys scrolling the page)
+ * must still be prevented. Unhandled keys, browser combos and editable fields
+ * still return null.
+ */
+export function shortcutKeyResult(options) {
+  const action = shortcutAction({ ...options, repeat: false });
+  if (action && options.repeat) return { type: "suppress-repeat" };
+  return action;
 }
 
 /**
@@ -298,4 +313,3 @@ export function createToast(element, {
 
   return { show };
 }
-
