@@ -170,6 +170,40 @@ test("natural end, previous, and player-ready races stay on the intended track",
   );
 });
 
+test("a player that already timed out is not applied when it becomes ready", () => {
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "aaaaaaaaaaa",
+      userStarted: true,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "bbbbbbbbbbb",
+      userStarted: true,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "bbbbbbbbbbb",
+      userStarted: false,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(app, /superseded:\s*settled/);
+  assert.match(app, /plan\.action === "ignore"/);
+  assert.match(app, /if \(settled && !ready\) return;/);
+});
+
 test("a fully failing queue stops instead of skipping forever", () => {
   assert.equal(playbackErrorDecision({ consecutiveErrors: 1, queueLength: 3 }), "skip");
   assert.equal(playbackErrorDecision({ consecutiveErrors: 2, queueLength: 3 }), "skip");
