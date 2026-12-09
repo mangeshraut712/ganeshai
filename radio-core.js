@@ -148,13 +148,13 @@ export function arrangeQueue(songs, { shuffle = false, currentId = null, random 
 
 export function filterQueue(songs, order, { query = "", tab = "all", favoriteIds = [] } = {}) {
   const favorites = favoriteIds instanceof Set ? favoriteIds : new Set(favoriteIds);
-  const needle = String(query).trim().toLowerCase();
+  const needle = String(query).trim().normalize("NFKC").toLowerCase();
   return order.filter((songIndex) => {
     const song = songs[songIndex];
     if (!song) return false;
     if (tab === "favs" && !favorites.has(song.id)) return false;
     if (!needle) return true;
-    return [song.title, song.artist, song.album].some((part) => String(part || "").toLowerCase().includes(needle));
+    return [song.title, song.artist, song.album].some((part) => String(part || "").normalize("NFKC").toLowerCase().includes(needle));
   });
 }
 
