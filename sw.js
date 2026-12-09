@@ -4,7 +4,7 @@
  * HTML, CSS, and JS stay network-first so a published update is not stuck behind the cache.
  */
 
-import { CACHE_NAME, SHELL_ASSETS, classifyFetch } from "./radio-core.js";
+import { CACHE_NAME, SHELL_ASSETS, classifyFetch, isObsoleteShellCache } from "./radio-core.js";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,7 +18,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+        keys.filter(isObsoleteShellCache).map((key) => caches.delete(key)),
       ))
       .then(() => self.clients.claim()),
   );
