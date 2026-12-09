@@ -1044,7 +1044,7 @@ import {
     el.cover.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
-      togglePlay();
+      if (!e.repeat) togglePlay();
     });
     el.cover.addEventListener("error", () => {
       el.cover.classList.add("is-missing");
