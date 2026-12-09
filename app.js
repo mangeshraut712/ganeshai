@@ -276,9 +276,16 @@ import {
       favorites.add(id);
       showToast("Added to ❤️ Favorites");
     }
+    const focusedItem = el.queueList?.contains(document.activeElement)
+      ? document.activeElement.dataset.playIndex
+      : undefined;
     storageSet("ganesh_favs", JSON.stringify(Array.from(favorites)));
     updateFavUI();
     buildQueue();
+    if (focusedItem !== undefined) {
+      const replacement = el.queueList.querySelector(`.queue-item[data-play-index="${focusedItem}"]`);
+      (replacement ?? (activeTab === "favs" ? el.filterFavs : el.filterAll))?.focus();
+    }
   }
 
   // ── UI updates ───────────────────────────────
