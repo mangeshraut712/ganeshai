@@ -30,7 +30,9 @@ async function cacheFirst(request) {
   if (cached) return cached;
   const response = await fetch(request);
   if (response && response.ok && response.type === "basic") {
-    await cache.put(request, response.clone());
+    await cache.put(request, response.clone()).catch(() => {
+      // A failed cache write must not discard a fresh network response.
+    });
   }
   return response;
 }
@@ -40,7 +42,9 @@ async function networkFirst(request) {
   try {
     const response = await fetch(request);
     if (response && response.ok && response.type === "basic") {
-      await cache.put(request, response.clone());
+      await cache.put(request, response.clone()).catch(() => {
+        // The fresh response is still usable when storage is full.
+      });
     }
     return response;
   } catch {
