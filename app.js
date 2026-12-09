@@ -738,6 +738,10 @@ import {
     if (!dragging) return;
     dragging = false;
     el.scrub.classList.remove("is-dragging");
+    if (e.type === "pointercancel") {
+      tickProgress();
+      return;
+    }
     const point = e.changedTouches ? e.changedTouches[0] : e;
     const frac = fractionFromEvent(point);
     seekToFraction(frac);
