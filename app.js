@@ -525,7 +525,7 @@ import {
             },
             onStateChange,
             onError: (event) => {
-              if (settled && !ready) return;
+              if (settled && (!ready || event.target !== player)) return;
               onPlayerError(event);
             },
           },
