@@ -24,16 +24,24 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function storeResponse(cache, request, response) {
+  if (!response?.ok || response.type !== "basic") return;
+  try {
+    await cache.put(request, response.clone());
+  } catch (error) {
+    // Storage pressure is expected. Keep the fresh response for all write failures.
+    if (error?.name !== "QuotaExceededError") {
+      console.warn("Service worker cache write failed", error?.name || "UnknownError");
+    }
+  }
+}
+
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response && response.ok && response.type === "basic") {
-    await cache.put(request, response.clone()).catch(() => {
-      // A failed cache write must not discard a fresh network response.
-    });
-  }
+  await storeResponse(cache, request, response);
   return response;
 }
 
@@ -41,11 +49,7 @@ async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   try {
     const response = await fetch(request);
-    if (response && response.ok && response.type === "basic") {
-      await cache.put(request, response.clone()).catch(() => {
-        // The fresh response is still usable when storage is full.
-      });
-    }
+    await storeResponse(cache, request, response);
     return response;
   } catch {
     const cached = await cache.match(request)
