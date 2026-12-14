@@ -10,6 +10,7 @@ import {
   endedAction,
   filterQueue,
   formatTime,
+  loadYouTubeAPI,
   moveTab,
   msUntilNextMinute,
   parseFavorites,
@@ -309,8 +310,112 @@ function createClock() {
       soonest.fn();
     }
   }
-  return { setTimeoutFn, clearTimeoutFn, flush };
+  return { setTimeoutFn, clearTimeoutFn, flush, pending: () => timers.size };
 }
+
+function fakeYouTubeLoader() {
+  const clock = createClock();
+  const scripts = [];
+  const win = {};
+  const doc = {
+    createElement: () => ({ remove() { this.removed = true; } }),
+    head: { appendChild: (script) => scripts.push(script) },
+  };
+  return {
+    clock, scripts, win,
+    options: { win, doc, setTimeoutFn: clock.setTimeoutFn, clearTimeoutFn: clock.clearTimeoutFn },
+  };
+}
+
+test("a stalled YouTube API load rejects and allows a later attempt", async () => {
+  const { clock, scripts, win, options } = fakeYouTubeLoader();
+  let outcome = "pending";
+  const promise = loadYouTubeAPI(options).then(
+    () => { outcome = "ready"; },
+    (error) => { outcome = error.message; },
+  );
+  clock.flush(14_999);
+  await Promise.resolve();
+  assert.equal(outcome, "pending");
+  clock.flush(1);
+  await Promise.resolve();
+  assert.match(outcome, /timed out/i);
+  await promise;
+  assert.equal(scripts[0].removed, true);
+  assert.equal(win.onYouTubeIframeAPIReady, undefined);
+  assert.equal(clock.pending(), 0);
+
+  win.YT = { Player: class {} };
+  assert.equal(await loadYouTubeAPI(options), win.YT);
+  assert.equal(scripts.length, 1);
+  assert.equal(clock.pending(), 0);
+});
+
+test("YouTube readiness clears the deadline and chains an existing callback", async () => {
+  const { clock, win, options } = fakeYouTubeLoader();
+  let previousCalls = 0;
+  const previous = () => { previousCalls++; };
+  win.onYouTubeIframeAPIReady = previous;
+  const promise = loadYouTubeAPI(options);
+  clock.flush(14_999);
+  win.YT = { Player: class {} };
+  win.onYouTubeIframeAPIReady();
+  assert.equal(await promise, win.YT);
+  assert.equal(previousCalls, 1);
+  assert.equal(clock.pending(), 0);
+  assert.equal(win.onYouTubeIframeAPIReady, previous);
+  clock.flush(20_000);
+});
+
+test("a YouTube script failure clears the timer and callback", async () => {
+  const { clock, scripts, win, options } = fakeYouTubeLoader();
+  const promise = loadYouTubeAPI(options);
+  const rejected = assert.rejects(promise, /failed to load/);
+  scripts[0].onerror();
+  await rejected;
+  assert.equal(clock.pending(), 0);
+  assert.equal(win.onYouTubeIframeAPIReady, undefined);
+  assert.equal(scripts[0].removed, true);
+});
+
+test("an expired YouTube loader still forwards to the callback it wrapped", async () => {
+  const { clock, win, options } = fakeYouTubeLoader();
+  let calls = 0;
+  win.onYouTubeIframeAPIReady = () => { calls++; };
+  const first = assert.rejects(loadYouTubeAPI(options), /timed out/);
+  clock.flush(5_000);
+  const second = loadYouTubeAPI(options);
+  clock.flush(10_000);
+  await first;
+  win.YT = { Player: class {} };
+  win.onYouTubeIframeAPIReady();
+  assert.equal(await second, win.YT);
+  assert.equal(calls, 1);
+  assert.equal(clock.pending(), 0);
+});
+
+test("late callbacks from an expired YouTube attempt cannot settle its retry", async () => {
+  const { clock, win, options } = fakeYouTubeLoader();
+  const first = loadYouTubeAPI(options);
+  const lateCallback = win.onYouTubeIframeAPIReady;
+  const firstRejected = assert.rejects(first, /timed out/);
+  clock.flush(15_000);
+  // Observe the rejection without awaiting a promise that is pending before the fix.
+  await Promise.resolve();
+  assert.equal(clock.pending(), 0);
+  assert.equal(win.onYouTubeIframeAPIReady, undefined);
+  await firstRejected;
+  let ready = false;
+  const second = loadYouTubeAPI(options).then(() => { ready = true; });
+  lateCallback();
+  await Promise.resolve();
+  assert.equal(ready, false);
+  win.YT = { Player: class {} };
+  win.onYouTubeIframeAPIReady();
+  await second;
+  assert.equal(ready, true);
+  assert.equal(clock.pending(), 0);
+});
 
 test("a later toast is not hidden by the previous toast's delayed hide", () => {
   const el = fakeToastElement();

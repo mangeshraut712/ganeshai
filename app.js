@@ -11,6 +11,7 @@ import {
   endedAction,
   filterQueue,
   formatTime,
+  loadYouTubeAPI,
   moveTab,
   msUntilNextMinute,
   parseFavorites,
@@ -453,24 +454,6 @@ import {
   }
 
   // ── YouTube player ───────────────────────────
-  function loadYouTubeAPI() {
-    return new Promise((resolve, reject) => {
-      if (window.YT && window.YT.Player) {
-        resolve(window.YT);
-        return;
-      }
-      const prev = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        if (typeof prev === "function") prev();
-        resolve(window.YT);
-      };
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.onerror = () => reject(new Error("YouTube API failed to load"));
-      document.head.appendChild(script);
-    });
-  }
-
   async function createPlayer() {
     const YT = await loadYouTubeAPI();
     const song = currentSong();
