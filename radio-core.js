@@ -7,7 +7,14 @@ const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const ARTWORK_QUALITIES = new Set(["default", "mqdefault", "hqdefault", "sddefault", "maxresdefault"]);
 const TABS = ["all", "favs"];
 
-export const CACHE_NAME = "ganesh-ai-v3";
+const CACHE_PREFIX = "ganesh-ai-v";
+export const CACHE_NAME = `${CACHE_PREFIX}3`;
+
+/** CacheStorage is shared by apps on the same origin, regardless of service-worker scope. */
+export function isObsoleteShellCache(key) {
+  return key !== CACHE_NAME && key.startsWith(CACHE_PREFIX)
+    && /^\d+$/.test(key.slice(CACHE_PREFIX.length));
+}
 
 export const SHELL_ASSETS = [
   "./index.html",
