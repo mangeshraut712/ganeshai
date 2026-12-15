@@ -17,14 +17,16 @@ const runtime = [
   ".nojekyll",
 ];
 
-rmSync("_site", { recursive: true, force: true });
-mkdirSync("_site", { recursive: true });
-
 for (const file of runtime) {
   if (!existsSync(file)) {
     console.error(`Build input missing: ${file}`);
     process.exit(1);
   }
+}
+
+rmSync("_site", { recursive: true, force: true });
+mkdirSync("_site", { recursive: true });
+for (const file of runtime) {
   cpSync(file, `_site/${file}`);
 }
 
