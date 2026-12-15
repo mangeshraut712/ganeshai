@@ -11,6 +11,7 @@ import {
   endedAction,
   filterQueue,
   formatTime,
+  loadYouTubeAPI,
   moveTab,
   msUntilNextMinute,
   parseFavorites,
@@ -276,9 +277,16 @@ import {
       favorites.add(id);
       showToast("Added to ❤️ Favorites");
     }
+    const focusedItem = el.queueList?.contains(document.activeElement)
+      ? document.activeElement.dataset.playIndex
+      : undefined;
     storageSet("ganesh_favs", JSON.stringify(Array.from(favorites)));
     updateFavUI();
     buildQueue();
+    if (focusedItem !== undefined) {
+      const replacement = el.queueList.querySelector(`.queue-item[data-play-index="${focusedItem}"]`);
+      (replacement ?? (activeTab === "favs" ? el.filterFavs : el.filterAll))?.focus();
+    }
   }
 
   // ── UI updates ───────────────────────────────
@@ -453,24 +461,6 @@ import {
   }
 
   // ── YouTube player ───────────────────────────
-  function loadYouTubeAPI() {
-    return new Promise((resolve, reject) => {
-      if (window.YT && window.YT.Player) {
-        resolve(window.YT);
-        return;
-      }
-      const prev = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        if (typeof prev === "function") prev();
-        resolve(window.YT);
-      };
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.onerror = () => reject(new Error("YouTube API failed to load"));
-      document.head.appendChild(script);
-    });
-  }
-
   async function createPlayer() {
     const YT = await loadYouTubeAPI();
     const song = currentSong();
@@ -611,14 +601,21 @@ import {
   function onPlayerError(event) {
     console.warn("YouTube error", event.data, currentSong()?.title, currentSong()?.youtubeId);
     setPlayingUI(false);
+    stopProgressLoop();
     if (skipTimer) return;
     consecutiveErrors += 1;
     const decision = playbackErrorDecision({
       consecutiveErrors,
       queueLength: order.length,
+      repeatMode,
+      index,
     });
     if (decision === "stop") {
       showToast("None of these tracks can play right now.");
+      return;
+    }
+    if (decision === "end") {
+      showToast("End of playlist");
       return;
     }
     showToast("This track can’t play here — skipping…");
@@ -738,6 +735,10 @@ import {
     if (!dragging) return;
     dragging = false;
     el.scrub.classList.remove("is-dragging");
+    if (e.type === "pointercancel") {
+      tickProgress();
+      return;
+    }
     const point = e.changedTouches ? e.changedTouches[0] : e;
     const frac = fractionFromEvent(point);
     seekToFraction(frac);
@@ -897,16 +898,15 @@ import {
       e.preventDefault();
       return;
     }
+    if (action.preventDefault) e.preventDefault();
 
     if (action.type === "tab") {
-      e.preventDefault();
       selectTab(moveTab(activeTab, action.key), { focus: true });
       return;
     }
 
     switch (action.type) {
       case "toggle-play":
-        e.preventDefault();
         togglePlay();
         break;
       case "next":
@@ -934,7 +934,6 @@ import {
         soundShankh();
         break;
       case "help":
-        e.preventDefault();
         toggleHelpModal();
         break;
       default:
@@ -1015,6 +1014,7 @@ import {
       el.searchClear.addEventListener("click", () => {
         searchQuery = "";
         if (el.queueSearch) el.queueSearch.value = "";
+        el.queueSearch?.focus();
         el.searchClear.hidden = true;
         buildQueue();
       });
@@ -1044,7 +1044,7 @@ import {
     el.cover.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
-      togglePlay();
+      if (!e.repeat) togglePlay();
     });
     el.cover.addEventListener("error", () => {
       el.cover.classList.add("is-missing");

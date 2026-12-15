@@ -1,5 +1,5 @@
 /**
- * Pure playback, catalog, and caching rules for Ganeshotsav Radio.
+ * Playback helpers, catalog, and caching rules for Ganeshotsav Radio.
  * Shared by the page, the service worker, and the node test suite.
  */
 
@@ -23,6 +23,58 @@ export const SHELL_ASSETS = [
   "./ganesh-logo.webp",
   "./manifest.webmanifest",
 ];
+
+export function loadYouTubeAPI({
+  win = globalThis.window,
+  doc = globalThis.document,
+  timeoutMs = 15_000,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
+} = {}) {
+  return new Promise((resolve, reject) => {
+    if (win.YT && win.YT.Player) {
+      resolve(win.YT);
+      return;
+    }
+    const prev = win.onYouTubeIframeAPIReady;
+    const script = doc.createElement("script");
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeoutFn(timer);
+      script.onerror = null;
+      if (win.onYouTubeIframeAPIReady === onReady) {
+        if (prev === undefined) delete win.onYouTubeIframeAPIReady;
+        else win.onYouTubeIframeAPIReady = prev;
+      }
+      if (error) {
+        script.remove();
+        reject(error);
+      } else {
+        resolve(win.YT);
+      }
+    };
+    const onReady = () => {
+      try {
+        if (typeof prev === "function") prev();
+      } finally {
+        finish();
+      }
+    };
+    // iframe_api may load but never finish loading its widget script. Bound
+    // that whole phase, before the separate player-ready deadline can start.
+    const timer = setTimeoutFn(() => finish(new Error("YouTube API timed out")), timeoutMs);
+    win.onYouTubeIframeAPIReady = onReady;
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = () => finish(new Error("YouTube API failed to load"));
+    try {
+      doc.head.appendChild(script);
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
 
 export function isYouTubeId(id) {
   return typeof id === "string" && YOUTUBE_ID.test(id);
@@ -171,8 +223,11 @@ export function previousAction({ currentTime, index, length, threshold = 3 }) {
   return { type: "previous", index: (index - 1 + length) % length };
 }
 
-export function playbackErrorDecision({ consecutiveErrors, queueLength }) {
+export function playbackErrorDecision({ consecutiveErrors, queueLength, repeatMode, index }) {
   if (queueLength <= 0 || consecutiveErrors >= queueLength) return "stop";
+  // Mirrors endedAction (which reports "stop"): with repeat off, skipping past the last track ends the playlist
+  // instead of wrapping back to track 1.
+  if (repeatMode === "off" && Number.isInteger(index) && index >= queueLength - 1) return "end";
   return "skip";
 }
 
@@ -214,16 +269,16 @@ export function shortcutAction({
     return null;
   }
   if (widget === "tab" && (key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End")) {
-    return { type: "tab", key };
+    return { type: "tab", key, preventDefault: true };
   }
 
   switch (key) {
     case " ":
-      return { type: "toggle-play" };
+      return { type: "toggle-play", preventDefault: true };
     case "ArrowRight":
-      return { type: "next" };
+      return { type: "next", preventDefault: true };
     case "ArrowLeft":
-      return { type: "prev" };
+      return { type: "prev", preventDefault: true };
     case "m":
     case "M":
       return { type: "mute" };
@@ -243,7 +298,7 @@ export function shortcutAction({
     case "K":
       return { type: "shankh" };
     case "?":
-      return { type: "help" };
+      return { type: "help", preventDefault: true };
     default:
       return null;
   }
