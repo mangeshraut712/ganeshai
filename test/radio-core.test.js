@@ -566,6 +566,17 @@ test("a held shortcut key is not acted on again but its default scrolling is sti
   assert.equal(shortcutKeyResult({ key: " ", tagName: "BUTTON", repeat: true }), null);
 });
 
+test("queue search matches the catalog ellipsis with ordinary typed periods", () => {
+  const songs = loadCatalog();
+  const order = songs.map((_, index) => index);
+  const index = songs.findIndex((song) => song.album.includes("Me Yetoy…"));
+  assert.notEqual(index, -1);
+  assert.deepEqual(filterQueue(songs, order, { query: "yetoy…" }), [index]);
+  assert.deepEqual(filterQueue(songs, order, { query: "  YETOY...  " }), [index]);
+  assert.deepEqual(filterQueue(songs, order, { query: "yetoy...", tab: "favs" }), []);
+  assert.ok(songs[index].album.includes("…"));
+});
+
 test("a failing last track ends the playlist when repeat is off, like endedAction", () => {
   // A failing last track must not wrap to track 1 when repeat is off (matches endedAction).
   assert.equal(
