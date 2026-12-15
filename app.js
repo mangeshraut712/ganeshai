@@ -1005,6 +1005,7 @@ import {
       el.searchClear.addEventListener("click", () => {
         searchQuery = "";
         if (el.queueSearch) el.queueSearch.value = "";
+        el.queueSearch?.focus();
         el.searchClear.hidden = true;
         buildQueue();
       });
