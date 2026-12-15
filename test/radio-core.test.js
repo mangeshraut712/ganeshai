@@ -191,12 +191,12 @@ test("keyboard shortcuts do not steal buttons, fields, sliders, tabs, or an open
   assert.equal(shortcutAction({ key: " ", tagName: "BUTTON" }), null);
   assert.equal(shortcutAction({ key: "Enter", tagName: "A" }), null);
   assert.equal(shortcutAction({ key: " ", tagName: "IMG", role: "button" }), null);
-  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY" }), { type: "toggle-play" });
+  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY" }), { type: "toggle-play", preventDefault: true });
   assert.equal(shortcutAction({ key: "ArrowRight", tagName: "INPUT" }), null);
   assert.equal(shortcutAction({ key: "m", role: "slider" }), null);
-  assert.deepEqual(shortcutAction({ key: "ArrowRight", role: "tab" }), { type: "tab", key: "ArrowRight" });
+  assert.deepEqual(shortcutAction({ key: "ArrowRight", role: "tab" }), { type: "tab", key: "ArrowRight", preventDefault: true });
   assert.equal(shortcutAction({ key: "b", modalOpen: true }), null);
-  assert.deepEqual(shortcutAction({ key: "?", modalOpen: true }), { type: "help" });
+  assert.deepEqual(shortcutAction({ key: "?", modalOpen: true }), { type: "help", preventDefault: true });
   assert.equal(moveTab("all", "ArrowRight"), "favs");
   assert.equal(moveTab("favs", "ArrowRight"), "all");
   assert.equal(moveTab("favs", "Home"), "all");
@@ -255,6 +255,14 @@ test("service worker bypasses third-party media and updates same-origin code fro
   }), "bypass");
 });
 
+test("arrow and space shortcuts ask the page not to scroll", () => {
+  assert.equal(shortcutAction({ key: "ArrowRight", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "ArrowLeft", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: " ", tagName: "BODY" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "Home", role: "tab" }).preventDefault, true);
+  assert.equal(shortcutAction({ key: "f", tagName: "BODY" }).preventDefault, undefined);
+});
+
 test("browser shortcuts with Ctrl, Cmd or Alt are left to the browser", () => {
   assert.equal(shortcutAction({ key: "f", tagName: "BODY", modifier: true }), null);
   assert.equal(shortcutAction({ key: "r", tagName: "BODY", modifier: true }), null);
@@ -272,7 +280,7 @@ test("holding a key does not repeat playback, favorite, or mandap shortcuts", ()
   assert.equal(shortcutAction({ key: "k", tagName: "BODY", repeat: true }), null);
   assert.equal(shortcutAction({ key: "r", tagName: "BODY", repeat: true }), null);
   assert.equal(shortcutAction({ key: "s", tagName: "BODY", repeat: true }), null);
-  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play" });
+  assert.deepEqual(shortcutAction({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play", preventDefault: true });
   assert.deepEqual(shortcutAction({ key: "b", tagName: "BODY" }), { type: "bell" });
 });
 
@@ -484,7 +492,7 @@ test("a held shortcut key is not acted on again but its default scrolling is sti
   for (const key of [" ", "ArrowRight", "ArrowLeft", "m", "f", "b", "k", "r", "s"]) {
     assert.deepEqual(shortcutKeyResult({ key, tagName: "BODY", repeat: true }), { type: "suppress-repeat" }, key);
   }
-  assert.deepEqual(shortcutKeyResult({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play" });
+  assert.deepEqual(shortcutKeyResult({ key: " ", tagName: "BODY", repeat: false }), { type: "toggle-play", preventDefault: true });
   assert.deepEqual(shortcutKeyResult({ key: "b", tagName: "BODY" }), { type: "bell" });
   // Keys and contexts the app does not handle keep their browser default.
   assert.equal(shortcutKeyResult({ key: "x", tagName: "BODY", repeat: true }), null);

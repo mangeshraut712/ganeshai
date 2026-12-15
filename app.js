@@ -898,16 +898,15 @@ import {
       e.preventDefault();
       return;
     }
+    if (action.preventDefault) e.preventDefault();
 
     if (action.type === "tab") {
-      e.preventDefault();
       selectTab(moveTab(activeTab, action.key), { focus: true });
       return;
     }
 
     switch (action.type) {
       case "toggle-play":
-        e.preventDefault();
         togglePlay();
         break;
       case "next":
@@ -935,7 +934,6 @@ import {
         soundShankh();
         break;
       case "help":
-        e.preventDefault();
         toggleHelpModal();
         break;
       default:
