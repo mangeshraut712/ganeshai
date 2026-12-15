@@ -171,6 +171,70 @@ test("natural end, previous, and player-ready races stay on the intended track",
   );
 });
 
+test("a player that already timed out is not applied when it becomes ready", () => {
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "aaaaaaaaaaa",
+      userStarted: true,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "bbbbbbbbbbb",
+      userStarted: true,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+  assert.deepEqual(
+    playerReadyPlan({
+      createdVideoId: "aaaaaaaaaaa",
+      currentVideoId: "bbbbbbbbbbb",
+      userStarted: false,
+      superseded: true,
+    }),
+    { action: "ignore" },
+  );
+});
+
+test("a delayed error from a timed-out iframe cannot skip a successful retry", async () => {
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const attempts = [];
+  const errors = [];
+  let timeout;
+  const createPlayer = vm.runInNewContext(
+    source.slice(source.indexOf("async function createPlayer"), source.indexOf("function resetPlayerMount")) +
+      "\ncreatePlayer",
+    {
+      loadYouTubeAPI: () => ({ Player: class {
+        constructor(_id, { events }) { attempts.push({ events, target: this }); }
+      } }),
+      currentSong: () => ({ youtubeId: "aaaaaaaaaaa" }),
+      window: { location: { origin: "https://example.org" } },
+      START_SECONDS: 0, PLAYER_READY_TIMEOUT_MS: 100, userStarted: true,
+      setTimeout: (callback) => { timeout = callback; },
+      clearTimeout() {}, applyVolume() {}, updateMeta() {}, setProgress() {},
+      playerReadyPlan, onStateChange() {}, onPlayerError: (event) => errors.push(event),
+    },
+  );
+  const first = createPlayer();
+  await Promise.resolve();
+  timeout();
+  await assert.rejects(first, /timed out/);
+  const retry = createPlayer();
+  await Promise.resolve();
+  attempts[1].events.onReady(attempts[1]);
+  await retry;
+  attempts[0].events.onError(attempts[0]);
+  assert.equal(errors.length, 0);
+  attempts[1].events.onError(attempts[1]);
+  assert.deepEqual(errors, [attempts[1]]);
+});
+
 test("a YouTube playback error stops the progress timer", () => {
   const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const start = app.indexOf("function onPlayerError");

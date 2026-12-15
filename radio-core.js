@@ -238,7 +238,9 @@ export function playbackErrorDecision({ consecutiveErrors, queueLength, repeatMo
   return "skip";
 }
 
-export function playerReadyPlan({ createdVideoId, currentVideoId, userStarted }) {
+export function playerReadyPlan({ createdVideoId, currentVideoId, userStarted, superseded = false }) {
+  // The ready timeout already rejected this attempt and removed its iframe.
+  if (superseded) return { action: "ignore" };
   if (!currentVideoId || createdVideoId === currentVideoId) return { action: "stay" };
   return { action: userStarted ? "load" : "cue", videoId: currentVideoId };
 }
