@@ -484,3 +484,19 @@ test("a held shortcut key is not acted on again but its default scrolling is sti
   assert.equal(shortcutKeyResult({ key: " ", tagName: "DIV", editable: true, repeat: true }), null);
   assert.equal(shortcutKeyResult({ key: " ", tagName: "BUTTON", repeat: true }), null);
 });
+
+test("a failing last track ends the playlist when repeat is off, like endedAction", () => {
+  // A failing last track must not wrap to track 1 when repeat is off (matches endedAction).
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 29 }),
+    "end",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "all", index: 29 }),
+    "skip",
+  );
+  assert.equal(
+    playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 10 }),
+    "skip",
+  );
+});
