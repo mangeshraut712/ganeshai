@@ -14,6 +14,10 @@
   <a href="https://github.com/mangeshraut712">Follow Mangesh Raut</a>
 </p>
 
+Choose a track and try the playback controls. The listening interface and its build process are separate entry points.
+
+[Player](app.js) · [Build script](scripts/build.mjs) · [Release notes](CHANGELOG.md)
+
 ## Home preview
 
 <p align="center">
