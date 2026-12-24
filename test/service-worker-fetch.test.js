@@ -98,7 +98,8 @@ test("scripts go to the network first even when cached, and refresh the cache", 
 });
 
 test("error and opaque responses are returned but never cached", async () => {
-  for (const network of [{ ok: false, type: "basic", status: 500 }, { ok: true, type: "opaque" }]) {
+  for (const response of [{ ok: false, type: "basic", status: 500 }, { ok: true, type: "opaque" }]) {
+    const network = { ...response, clone: () => ({ ...response }) };
     const sw = worker({ network });
     assert.equal(await sw.dispatch("https://radio.example/app.js"), network);
     assert.equal(sw.store.size, 0);
