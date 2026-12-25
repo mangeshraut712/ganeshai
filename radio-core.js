@@ -169,10 +169,15 @@ export function parseMuted(value) {
 
 export function formatTime(seconds) {
   const safe = Number.isFinite(seconds) ? seconds : 0;
-  const whole = Math.max(0, Math.floor(safe));
-  const minutes = Math.floor(whole / 60);
+  const whole = Math.max(0, Math.round(safe));
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
   const remainder = whole % 60;
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+  const paddedSeconds = String(remainder).padStart(2, "0");
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${paddedSeconds}`;
+  }
+  return `${minutes}:${paddedSeconds}`;
 }
 
 export function msUntilNextMinute(date) {

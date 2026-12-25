@@ -276,6 +276,27 @@ test("clock scheduling and time labels stay accurate", () => {
   assert.equal(msUntilNextMinute(new Date("2026-08-10T12:00:59.500Z")), 500);
 });
 
+test("formatTime keeps sub-hour labels, hour boundaries, and invalid inputs stable", () => {
+  assert.equal(formatTime(0), "0:00");
+  assert.equal(formatTime(5), "0:05");
+  assert.equal(formatTime(59), "0:59");
+  assert.equal(formatTime(60), "1:00");
+  assert.equal(formatTime(309), "5:09");
+  assert.equal(formatTime(3599), "59:59");
+
+  assert.equal(formatTime(3599.4), "59:59");
+  assert.equal(formatTime(3599.6), "1:00:00");
+  assert.equal(formatTime(3600), "1:00:00");
+  assert.equal(formatTime(3661), "1:01:01");
+  assert.equal(formatTime(3665), "1:01:05");
+  assert.equal(formatTime(36000), "10:00:00");
+
+  assert.equal(formatTime(Number.NaN), "0:00");
+  assert.equal(formatTime(-1), "0:00");
+  assert.equal(formatTime(Number.POSITIVE_INFINITY), "0:00");
+  assert.equal(formatTime(Number.NEGATIVE_INFINITY), "0:00");
+});
+
 test("service worker bypasses third-party media and updates same-origin code from the network", () => {
   assert.equal(classifyFetch({
     requestUrl: "https://www.youtube.com/iframe_api",
