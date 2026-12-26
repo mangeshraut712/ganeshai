@@ -352,8 +352,8 @@ import {
     el.duration.textContent = total;
   }
 
-  // A missing id can be transient. Only an explicit mismatch proves the event
-  // belongs to the previous track. General seeks still require a positive match.
+  // The iframe can report the old id during a load. Only seek or display
+  // progress once the metadata positively identifies the selected track.
   function playerMatchesSong() {
     let id;
     try {
@@ -555,6 +555,7 @@ import {
               startState = userStarted ? "pending" : "idle";
               applyVolume();
               if (plan.action === "load") {
+                startState = "switching";
                 player.loadVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
               } else if (plan.action === "cue") {
                 player.cueVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
@@ -567,9 +568,10 @@ import {
               if (ready && event.target === player) onStateChange(event);
             },
             onAutoplayBlocked: (event) => {
-              if (!ready || event.target !== player || startState !== "pending") return;
-              if (playerMatchesSong() === false || player.getPlayerState?.() === window.YT.PlayerState.PLAYING) return;
-              startState = "blocked";
+              if (!ready || event.target !== player) return;
+              // A load can be blocked before the iframe updates its id or state.
+              if (startState !== "switching" && (startState !== "pending" || playerMatchesSong() === false)) return;
+              startState = "retry";
               cancelPendingSkip();
               setPlayingUI(false);
               stopProgressLoop();
@@ -631,7 +633,7 @@ import {
     const S = window.YT.PlayerState;
     switch (event.data) {
       case S.PLAYING:
-        if (playerMatchesSong() === false) return;
+        if (startState !== "switching" && playerMatchesSong() === false) return;
         startState = "idle";
         cancelPendingSkip();
         consecutiveErrors = 0;
@@ -662,7 +664,7 @@ import {
         break;
       }
       case S.BUFFERING:
-        if (startState !== "blocked") setBufferingUI(true);
+        if (startState !== "retry") setBufferingUI(true);
         break;
       case S.CUED:
         setPlayingUI(false);
@@ -723,11 +725,13 @@ import {
     const payload = { videoId: song.youtubeId, startSeconds: START_SECONDS };
     try {
       if (autoplay && userStarted) {
+        startState = "switching";
         player.loadVideoById(payload);
       } else {
         player.cueVideoById(payload);
       }
     } catch (err) {
+      startState = "idle";
       console.error(err);
       showToast("Could not load track from YouTube");
     }
@@ -753,14 +757,16 @@ import {
     userStarted = true;
     const state = player.getPlayerState?.();
     const S = window.YT.PlayerState;
-    // A blocked start may still report BUFFERING until the next explicit Play.
-    if (state === S.PLAYING || (state === S.BUFFERING && startState !== "blocked")) {
+    // Pause and blocked starts can leave the iframe reporting stale state.
+    const active = state === S.PLAYING || state === S.BUFFERING;
+    if (active && (startState !== "retry" || action === "pause")) {
       if (action !== "play") {
-        startState = "idle";
+        startState = state === S.BUFFERING ? "retry" : "idle";
         player.pauseVideo();
+        if (state === S.BUFFERING) setPlayingUI(false);
       }
     } else if (action !== "pause") {
-      startState = "pending";
+      startState = playerMatchesSong() === false ? "switching" : "pending";
       player.playVideo();
     }
   }

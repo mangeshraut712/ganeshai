@@ -175,3 +175,46 @@ for (const event of ["block", "previous video playing"]) {
     assert.deepEqual(f.states, [false]);
   });
 }
+
+async function switchDuringSetup() {
+  const f = fixture();
+  f.actions.play();
+  await new Promise(setImmediate);
+  f.song.youtubeId = "BBBBBBBBBBB";
+  f.song.mismatch = true;
+  const active = f.attempts[0];
+  active.events.onReady(active);
+  await new Promise(setImmediate);
+  f.states.length = 0;
+  assert.deepEqual(f.calls, ["load:BBBBBBBBBBB"]);
+  return { f, active };
+}
+
+test("a track switch can start before the video id catches up", async () => {
+  const { f, active } = await switchDuringSetup();
+  active.events.onStateChange({ ...active, data: 1 });
+  assert.deepEqual(f.states, [true]);
+});
+
+for (const state of [1, 3]) {
+  test(`blocked track switch allows retry with stale player state ${state}`, async () => {
+    const { f, active } = await switchDuringSetup();
+    active.target.state = state;
+    active.events.onAutoplayBlocked(active);
+    assert.deepEqual(f.states, [false]);
+    f.actions.play();
+    assert.deepEqual(f.calls, ["load:BBBBBBBBBBB", "play"]);
+  });
+}
+
+test("Pause while buffering leaves Play available even if a block arrives later", async () => {
+  const f = fixture();
+  const active = await f.start();
+  active.events.onStateChange({ ...active, data: 3 });
+  f.actions.pause();
+  active.events.onAutoplayBlocked(active);
+  active.events.onStateChange({ ...active, data: 3 });
+  f.actions.play();
+  assert.deepEqual(f.calls, ["pause", "play"]);
+  assert.equal(f.states.at(-1), false);
+});
