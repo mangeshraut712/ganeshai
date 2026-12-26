@@ -108,6 +108,8 @@ The player control rail was rebuilt around a three-column primary-action grid so
 4. `app.js` loads the official YouTube IFrame API, maps its state into the custom player, and manages progress, queue selection, shuffle, keyboard controls, and playback errors.
 5. The site is served as static files from GitHub Pages after a copy-to-`_site` build (`npm run build`). There is no application server, database, bundler, or local audio storage.
 
+The player reports whether the song list is missing or contains no usable entries. Retry reloads the page once without starting playback. If the error persists, check that the deployed `songs.js` defines `window.GANESH_SONGS` with valid entries.
+
 ## Run locally
 
 Use any local HTTP server. Python is enough:
