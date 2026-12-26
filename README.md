@@ -183,6 +183,8 @@ That runs the syntax lint, the playback and security unit tests, and the static 
 
 The page was also opened through a local HTTP server and checked in a real browser at 1440×900, 390×844, and 320×844. The page had no horizontal overflow, the play button shared the control rail centerline, the opener was `Ya Re Ya`, and all 30 queue transitions matched their expected YouTube IDs before wrapping back to the opener.
 
+To check keyboard playback, focus Play and hold Enter. Playback should toggle once until you release the key. Then open the playlist, focus a different song and press S. Focus should follow that song through shuffle so Enter still selects it. Pressing S from the Shuffle button should leave focus there.
+
 The production smoke check confirms the GitHub Pages URL returns HTTP 200.
 
 ## Design notes and credits
