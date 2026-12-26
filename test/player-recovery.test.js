@@ -31,7 +31,7 @@ function fixture() {
       } }),
       window: { location: { origin: "https://example.org" }, YT: { PlayerState: playerStates } },
       navigator: { mediaSession: { setActionHandler(name, fn) { actions[name] = fn; } } },
-      playerPromise: null, playing: false, startState: "idle", ready: false, player: null, userStarted: true, skipTimer: null, consecutiveErrors: 0,
+      playerPromise: null, playing: false, startState: "idle", awaitingTrack: false, ready: false, player: null, userStarted: true, skipTimer: null, consecutiveErrors: 0,
       START_SECONDS: 0, PLAYER_READY_TIMEOUT_MS: 15000, order: [0, 1], index: 0, repeatMode: "off",
       currentSong: () => ({ ...song }), playerMatchesSong: () => !song.mismatch,
       setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
@@ -218,3 +218,17 @@ test("Pause while buffering leaves Play available even if a block arrives later"
   assert.deepEqual(f.calls, ["pause", "play"]);
   assert.equal(f.states.at(-1), false);
 });
+
+for (const reason of ["block", "pause"]) {
+  test(`playing after a switch and ${reason} restores Pause before metadata updates`, async () => {
+    const { f, active } = await switchDuringSetup();
+    active.events.onStateChange({ ...active, data: 3 });
+    if (reason === "block") active.events.onAutoplayBlocked(active);
+    else f.actions.pause();
+    active.target.state = 1;
+    active.events.onStateChange({ ...active, data: 1 });
+    assert.equal(f.states.at(-1), true);
+    f.toggle();
+    assert.equal(f.calls.at(-1), "pause");
+  });
+}
