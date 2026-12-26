@@ -17,7 +17,12 @@ for (const [index, [catalog, error]] of cases.entries()) {
       setAttribute(name, value) { this[name] = value; },
       addEventListener(name, listener) { this[name] = listener; },
     });
-    globalThis.window = { GANESH_SONGS: catalog, location: { reload } };
+    let now = 0;
+    globalThis.window = {
+      GANESH_SONGS: catalog,
+      location: { reload },
+      performance: { now: () => now },
+    };
     globalThis.document = {
       readyState: "loading",
       addEventListener: mock.fn(),
@@ -46,7 +51,12 @@ for (const [index, [catalog, error]] of cases.entries()) {
     assert.match(retry.textContent, /retry/i);
     assert.equal(reload.mock.callCount(), 0);
     retry.click();
-    assert.equal(retry.disabled, true);
+    retry.click();
     assert.equal(reload.mock.callCount(), 1);
+    // An interrupted navigation leaves the same document in place.
+    now += 750;
+    assert.ok(!retry.disabled);
+    retry.click();
+    assert.equal(reload.mock.callCount(), 2);
   });
 }

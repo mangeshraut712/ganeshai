@@ -41,10 +41,14 @@ import {
     retry.type = "button";
     retry.className = "catalog-retry";
     retry.textContent = "Retry loading playlist";
+    // Ignore double clicks without stranding the user if navigation is cancelled.
+    let nextRetry = 0;
     retry.addEventListener("click", () => {
-      retry.disabled = true;
+      const now = window.performance.now();
+      if (now < nextRetry) return;
+      nextRetry = now + 500;
       window.location.reload();
-    }, { once: true });
+    });
     document.getElementById("player-card").replaceChildren(notice, retry);
     return;
   }
