@@ -327,28 +327,38 @@ import {
     }
   }
 
-  function setProgress(current, duration) {
-    const d = duration > 0 ? duration : 0;
-    const c = clamp(current || 0, 0, d || 0);
-    const pct = d ? (c / d) * 100 : 0;
-    if (scrubPointerId === null) {
-      el.fill.style.width = `${pct}%`;
-      el.knob.style.left = `${pct}%`;
-      el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
+  function setProgress(current, duration, previewFraction = null) {
+    const d = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    const preview = previewFraction !== null;
+    if (!preview && scrubPointerId !== null) return;
+    const c = preview ? d * previewFraction : clamp(current || 0, 0, d);
+    const pct = (previewFraction ?? (d ? c / d : 0)) * 100;
+    const time = formatTime(c);
+    const total = formatTime(d);
+    el.fill.style.width = `${pct}%`;
+    el.knob.style.left = `${pct}%`;
+    el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
+    el.scrub.setAttribute("aria-valuetext", preview && !d ? `${Math.round(pct)}%` : `${time} of ${total}`);
+    el.currentTime.textContent = time;
+    el.duration.textContent = total;
+  }
+
+  function playerDuration() {
+    try {
+      const duration = player?.getDuration?.();
+      return Number.isFinite(duration) && duration > 0 ? duration : 0;
+    } catch {
+      return 0;
     }
-    el.currentTime.textContent = formatTime(c);
-    el.duration.textContent = d ? formatTime(d) : "0:00";
-    el.scrub.setAttribute("aria-valuetext", `${formatTime(c)} of ${formatTime(d)}`);
   }
 
   function tickProgress() {
-    if (!player || typeof player.getCurrentTime !== "function") return;
+    if (scrubPointerId !== null) return;
     try {
-      const cur = player.getCurrentTime();
-      const dur = player.getDuration();
-      setProgress(cur, dur);
+      setProgress(player?.getCurrentTime?.(), playerDuration());
     } catch {
-      /* player may be mid-load */
+      // The player may be mid-load when a drag is cancelled.
+      setProgress(0, 0);
     }
   }
 
@@ -715,9 +725,11 @@ import {
   }
 
   function seekToFraction(frac) {
-    if (!player || typeof player.getDuration !== "function") return;
-    const dur = player.getDuration();
-    if (!dur || !isFinite(dur)) return;
+    const dur = playerDuration();
+    if (!dur) {
+      setProgress(0, 0);
+      return;
+    }
     const t = dur * frac;
     player.seekTo(t, true);
     setProgress(t, dur);
@@ -729,17 +741,13 @@ import {
     if (e.pointerType === "mouse" && e.ctrlKey) return;
     scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
-    const frac = fractionFromEvent(e);
-    el.fill.style.width = `${frac * 100}%`;
-    el.knob.style.left = `${frac * 100}%`;
+    setProgress(0, playerDuration(), fractionFromEvent(e));
     e.preventDefault();
   }
 
   function onScrubMove(e) {
     if (e.pointerId !== scrubPointerId) return;
-    const frac = fractionFromEvent(e);
-    el.fill.style.width = `${frac * 100}%`;
-    el.knob.style.left = `${frac * 100}%`;
+    setProgress(0, playerDuration(), fractionFromEvent(e));
   }
 
   function onScrubEnd(e) {
@@ -757,7 +765,7 @@ import {
 
   function onScrubKey(e) {
     if (!ready || !player) return;
-    const duration = player.getDuration?.() || 0;
+    const duration = playerDuration();
     if (!duration) return;
 
     const current = player.getCurrentTime?.() || 0;

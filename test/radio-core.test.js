@@ -618,21 +618,24 @@ function scrubHarness() {
   const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const seeks = [];
   const fill = { style: {} };
+  const attributes = {};
+  const player = { getDuration: () => 100, getCurrentTime: () => 10, seekTo: (time) => seeks.push(time) };
   const scrub = {
+    setAttribute(name, value) { attributes[name] = value; },
     classList: { add() {}, remove() {} },
     querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, width: 100 }) }),
   };
   const controls = vm.runInNewContext(
     source.slice(source.indexOf("let progressTimer"), source.indexOf("const toast =")) +
+    source.slice(source.indexOf("function setProgress"), source.indexOf("function startProgressLoop")) +
     source.slice(source.indexOf("function fractionFromEvent"), source.indexOf("function onScrubKey")) +
-    "\n({ onScrubStart, onScrubMove, onScrubEnd })",
+    "\n({ onScrubStart, onScrubMove, onScrubEnd, tickProgress })",
     {
-      ready: true, el: { scrub, fill, knob: { style: {} } },
-      player: { getDuration: () => 100, seekTo: (time) => seeks.push(time) },
-      setProgress() {}, tickProgress() {},
+      ready: true, formatTime, player,
+      el: { scrub, fill, knob: { style: {} }, currentTime: {}, duration: {} },
     },
   );
-  return { ...controls, fill, seeks };
+  return { ...controls, fill, seeks, attributes, player };
 }
 
 test("a second pointer cannot move, cancel or finish another pointer's seek", () => {
@@ -696,4 +699,33 @@ test("primary mouse and touch gestures still seek", () => {
     onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
   }
   assert.deepEqual(seeks, [50, 50]);
+});
+
+test("seek preview keeps the slider and accessible time in sync until cancellation", () => {
+  const { onScrubStart, onScrubMove, onScrubEnd, tickProgress, fill, attributes, player } = scrubHarness();
+  tickProgress();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  assert.equal(attributes["aria-valuenow"], "25");
+  assert.equal(attributes["aria-valuetext"], "0:25 of 1:40");
+  onScrubMove({ pointerId: 1, clientX: 75 });
+  player.getCurrentTime = () => 12;
+  tickProgress();
+  assert.equal(fill.style.width, "75%");
+  assert.equal(attributes["aria-valuenow"], "75");
+  assert.equal(attributes["aria-valuetext"], "1:15 of 1:40");
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  assert.equal(fill.style.width, "12%");
+  assert.equal(attributes["aria-valuenow"], "12");
+  assert.equal(attributes["aria-valuetext"], "0:12 of 1:40");
+});
+
+test("seek preview falls back to percent when duration is unavailable and clears on release", () => {
+  const { onScrubStart, onScrubEnd, attributes, seeks, player } = scrubHarness();
+  player.getDuration = () => Infinity;
+  onScrubStart({ pointerId: 1, clientX: 50, button: 0, preventDefault() {} });
+  assert.equal(attributes["aria-valuenow"], "50");
+  assert.equal(attributes["aria-valuetext"], "50%");
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  assert.deepEqual(seeks, []);
+  assert.equal(attributes["aria-valuenow"], "0");
 });
