@@ -863,6 +863,15 @@ body.is-playing .equalizer .eq-bar:nth-child(4) { animation-duration: 0.8s; anim
   display: block;
 }
 
+.volume-level {
+  display: flex;
+  align-items: center;
+}
+
+.volume-level span {
+  display: none;
+}
+
 .volume-slider {
   width: 64px;
   height: 4px;
@@ -1311,8 +1320,10 @@ body.queue-open .footer {
   }
 
   .controls {
+    position: relative;
     gap: 0;
     padding-top: 1px;
+    padding-bottom: 40px;
   }
 
   .control-cluster {
@@ -1327,8 +1338,22 @@ body.queue-open .footer {
     gap: 4px;
   }
 
+  .volume-level {
+    position: absolute;
+    inset: auto 0 0;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .volume-level span {
+    display: inline;
+  }
+
   .volume-slider {
-    display: none;
+    flex: 1;
+    height: 36px;
+    margin: 0;
+    background: transparent;
   }
 
   .ctrl {

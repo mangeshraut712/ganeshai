@@ -69,7 +69,7 @@ The name keeps the heart of the festival in the first word and gives the project
 - A liquid-glass music card with cover art, progress scrubbing, play/pause, previous/next, shuffle, mute, and playlist controls.
 - A hidden-by-default “mandap queue” with 30 Ganesh festival tracks.
 - `Ya Re Ya` as the intentional opening track; shuffle is always a user action.
-- Responsive layouts tested at desktop and narrow mobile widths, including 320 px.
+- Responsive layouts tested at desktop and narrow mobile widths, including 320 px. On phones, the Volume slider sits below the playback buttons so you can raise a saved zero level without rotating the screen.
 - Spotify and YouTube Music entry points for continuing the listening session on the original platforms.
 - GitHub-linked creator credit for [Mangesh Raut](https://github.com/mangeshraut712).
 
