@@ -24,8 +24,26 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// An active worker can lose access to storage after installation.
+async function openShellCache() {
+  try {
+    return await caches.open(CACHE_NAME);
+  } catch {
+    return null;
+  }
+}
+
+async function matchShell(cache, request) {
+  try {
+    return await cache?.match(request);
+  } catch {
+    // A failed lookup should not prevent trying another fallback key.
+    return null;
+  }
+}
+
 async function storeResponse(cache, request, response) {
-  if (!response?.ok || response.type !== "basic") return;
+  if (!cache || !response?.ok || response.type !== "basic") return;
   try {
     await cache.put(request, response.clone());
   } catch (error) {
@@ -37,8 +55,8 @@ async function storeResponse(cache, request, response) {
 }
 
 async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cache = await openShellCache();
+  const cached = await matchShell(cache, request);
   if (cached) return cached;
   const response = await fetch(request);
   await storeResponse(cache, request, response);
@@ -46,15 +64,15 @@ async function cacheFirst(request) {
 }
 
 async function networkFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
+  const cache = await openShellCache();
   try {
     const response = await fetch(request);
     await storeResponse(cache, request, response);
     return response;
   } catch {
-    const cached = await cache.match(request)
+    const cached = await matchShell(cache, request)
       || (request.mode === "navigate"
-        ? await cache.match("./index.html") || await cache.match("./")
+        ? await matchShell(cache, "./index.html") || await matchShell(cache, "./")
         : null);
     if (cached) return cached;
     return new Response("Offline", {
