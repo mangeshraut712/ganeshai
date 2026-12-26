@@ -115,7 +115,8 @@ import {
   let activeTab = "all"; // "all" | "favs"
   let order = SONGS.map((_, i) => i);
   let progressTimer = null;
-  let dragging = false;
+  let scrubPointerId = null;
+  let confirmedProgress = { current: 0, duration: 0 };
   let skipTimer = null;
   let userStarted = false;
   let consecutiveErrors = 0;
@@ -187,11 +188,7 @@ import {
       ["pause", () => { if (playing) togglePlay(); }],
       ["previoustrack", () => playPrev()],
       ["nexttrack", () => playNext()],
-      ["seekto", (details) => {
-        if (player && typeof player.seekTo === "function" && details.seekTime !== undefined) {
-          player.seekTo(details.seekTime, true);
-        }
-      }],
+      ["seekto", (details) => seekToTime(details.seekTime)],
     ];
 
     actions.forEach(([action, handler]) => {
@@ -328,28 +325,79 @@ import {
   }
 
   function setProgress(current, duration) {
-    const d = duration > 0 ? duration : 0;
-    const c = clamp(current || 0, 0, d || 0);
-    const pct = d ? (c / d) * 100 : 0;
-    if (!dragging) {
-      el.fill.style.width = `${pct}%`;
-      el.knob.style.left = `${pct}%`;
-      el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
+    // Track changes and explicit seeks supersede an unfinished pointer gesture.
+    if (scrubPointerId !== null) finishScrub();
+    confirmedProgress = { current, duration };
+    renderProgress(confirmedProgress);
+  }
+
+  function finishScrub() {
+    scrubPointerId = null;
+    el.scrub.classList.remove("is-dragging");
+  }
+
+  function renderProgress({ current, duration }, previewFraction = null) {
+    const d = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    const preview = previewFraction !== null;
+    const c = preview ? d * previewFraction : clamp(current || 0, 0, d || Infinity);
+    const pct = (previewFraction ?? (d ? c / d : 0)) * 100;
+    const time = preview && !d ? `${Math.round(pct)}%` : formatTime(c);
+    const total = d ? formatTime(d) : "--:--";
+    el.fill.style.width = `${pct}%`;
+    el.knob.style.left = `${pct}%`;
+    el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
+    el.scrub.setAttribute("aria-valuetext", d ? `${time} of ${total}` : preview ? time : `${time} elapsed`);
+    el.currentTime.textContent = time;
+    el.duration.textContent = total;
+  }
+
+  // A missing id can be transient. Only an explicit mismatch proves the event
+  // belongs to the previous track. General seeks still require a positive match.
+  function playerMatchesSong() {
+    let id;
+    try {
+      id = player?.getVideoData?.()?.video_id;
+    } catch {
+      // Try the URL while the iframe metadata is unavailable.
     }
-    el.currentTime.textContent = formatTime(c);
-    el.duration.textContent = d ? formatTime(d) : "0:00";
-    el.scrub.setAttribute("aria-valuetext", `${formatTime(c)} of ${formatTime(d)}`);
+    if (!id) {
+      try {
+        id = new URL(player.getVideoUrl()).searchParams.get("v");
+      } catch {
+        return null;
+      }
+    }
+    return id ? id === currentSong()?.youtubeId : null;
+  }
+
+  function playerDuration() {
+    try {
+      const duration = player?.getDuration?.();
+      return Number.isFinite(duration) && duration > 0 ? duration : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function playerTime() {
+    try {
+      const current = player?.getCurrentTime?.();
+      return Number.isFinite(current) ? current : null;
+    } catch {
+      return null;
+    }
   }
 
   function tickProgress() {
-    if (!player || typeof player.getCurrentTime !== "function") return;
-    try {
-      const cur = player.getCurrentTime();
-      const dur = player.getDuration();
-      setProgress(cur, dur);
-    } catch {
-      /* player may be mid-load */
+    if (scrubPointerId !== null) return;
+    if (!playerMatchesSong()) {
+      renderProgress(confirmedProgress);
+      return;
     }
+    const duration = playerDuration();
+    const current = playerTime();
+    if (duration && current !== null) setProgress(current, duration);
+    else renderProgress(confirmedProgress);
   }
 
   function startProgressLoop() {
@@ -583,11 +631,13 @@ import {
         tickProgress();
         break;
       case S.ENDED: {
+        const matches = playerMatchesSong();
+        if (matches === false) return;
         setPlayingUI(false);
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
-          player.seekTo(0, true);
+          restartTrack(matches);
           player.playVideo();
         } else if (action === "stop") {
           showToast("End of playlist");
@@ -689,17 +739,13 @@ import {
   }
 
   function playPrev() {
-    let currentTime = 0;
-    try {
-      currentTime = player?.getCurrentTime?.() || 0;
-    } catch {
-      currentTime = 0;
-    }
+    const matches = playerMatchesSong();
+    const elapsed = matches ? playerTime() : null;
+    const currentTime = matches === false ? 0 : elapsed ?? confirmedProgress.current;
     consecutiveErrors = 0;
     const action = previousAction({ currentTime, index, length: order.length });
     if (action.type === "restart" && player && typeof player.seekTo === "function") {
-      player.seekTo(0, true);
-      setProgress(0, player.getDuration?.() || 0);
+      restartTrack(matches);
       return;
     }
     index = action.index;
@@ -714,51 +760,79 @@ import {
     return clamp((clientX - rect.left) / rect.width, 0, 1);
   }
 
-  function seekToFraction(frac) {
-    if (!player || typeof player.getDuration !== "function") return;
-    const dur = player.getDuration();
-    if (!dur || !isFinite(dur)) return;
-    const t = dur * frac;
-    player.seekTo(t, true);
-    setProgress(t, dur);
+  function trackDuration() {
+    // A new load clears confirmedProgress. Keep this track's known length across
+    // transient player failures, including a length first read during a drag.
+    if (!playerMatchesSong()) return 0;
+    const duration = playerDuration();
+    if (duration) confirmedProgress.duration = duration;
+    return confirmedProgress.duration;
+  }
+
+  function restartTrack(matches) {
+    if (matches === false) return;
+    const duration = matches ? playerDuration() : 0;
+    commitSeek(0, duration || confirmedProgress.duration);
+  }
+
+  function seekToTime(seconds, duration = trackDuration()) {
+    if (!playerMatchesSong()) {
+      if (scrubPointerId === null) renderProgress(confirmedProgress);
+      return;
+    }
+    commitSeek(seconds, duration);
+  }
+
+  function commitSeek(seconds, duration) {
+    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function") {
+      if (scrubPointerId === null) renderProgress(confirmedProgress);
+      return;
+    }
+    const target = duration ? clamp(seconds, 0, duration) : Math.max(0, seconds);
+    if (scrubPointerId !== null) finishScrub();
+    try {
+      player.seekTo(target, true);
+    } catch {
+      renderProgress(confirmedProgress);
+      return;
+    }
+    setProgress(target, duration);
   }
 
   function onScrubStart(e) {
-    if (!ready) return;
-    dragging = true;
+    if (!ready || e.button !== 0 || scrubPointerId !== null || !playerMatchesSong()) return;
+    // macOS can report a context-menu Control-click as a primary mouse press.
+    if (e.pointerType === "mouse" && e.ctrlKey) return;
+    scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
-    const frac = fractionFromEvent(e);
-    el.fill.style.width = `${frac * 100}%`;
-    el.knob.style.left = `${frac * 100}%`;
+    renderProgress({ duration: trackDuration() }, fractionFromEvent(e));
     e.preventDefault();
   }
 
   function onScrubMove(e) {
-    if (!dragging) return;
-    const frac = fractionFromEvent(e);
-    el.fill.style.width = `${frac * 100}%`;
-    el.knob.style.left = `${frac * 100}%`;
+    if (e.pointerId !== scrubPointerId) return;
+    renderProgress({ duration: trackDuration() }, fractionFromEvent(e));
   }
 
   function onScrubEnd(e) {
-    if (!dragging) return;
-    dragging = false;
-    el.scrub.classList.remove("is-dragging");
+    if (e.pointerId !== scrubPointerId) return;
+    finishScrub();
     if (e.type === "pointercancel") {
       tickProgress();
       return;
     }
     const point = e.changedTouches ? e.changedTouches[0] : e;
-    const frac = fractionFromEvent(point);
-    seekToFraction(frac);
+    const duration = trackDuration();
+    if (duration) seekToTime(duration * fractionFromEvent(point), duration);
+    else renderProgress(confirmedProgress);
   }
 
   function onScrubKey(e) {
     if (!ready || !player) return;
-    const duration = player.getDuration?.() || 0;
+    const duration = trackDuration();
     if (!duration) return;
 
-    const current = player.getCurrentTime?.() || 0;
+    const current = playerTime() ?? confirmedProgress.current;
     let next = current;
     if (e.key === "ArrowLeft") next -= 5;
     else if (e.key === "ArrowRight") next += 5;
@@ -767,7 +841,7 @@ import {
     else return;
 
     e.preventDefault();
-    seekToFraction(clamp(next / duration, 0, 1));
+    seekToTime(next, duration);
   }
 
   // ── Decorative bits ──────────────────────────

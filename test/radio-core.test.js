@@ -371,6 +371,7 @@ test("holding a key does not repeat playback, favorite, or mandap shortcuts", ()
 
 function fakeToastElement() {
   const classes = new Set();
+  const media = {};
   return {
     hidden: true,
     textContent: "",
@@ -612,4 +613,358 @@ test("a failing last track ends the playlist when repeat is off, like endedActio
     playbackErrorDecision({ consecutiveErrors: 1, queueLength: 30, repeatMode: "off", index: 10 }),
     "skip",
   );
+});
+
+function scrubHarness(repeatMode = "one") {
+  const events = [];
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const seeks = [];
+  const fill = { style: {} };
+  const attributes = {};
+  const currentTime = {};
+  const classes = new Set();
+  const media = {};
+  const song = { youtubeId: "aaaaaaaaaaa" };
+  const total = {};
+  const player = {
+    getVideoData: () => ({ video_id: "aaaaaaaaaaa" }),
+    getDuration: () => 100, getCurrentTime: () => 10, seekTo: (time) => seeks.push(time),
+  };
+  const scrub = {
+    setAttribute(name, value) { attributes[name] = value; },
+    classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+    querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, width: 100 }) }),
+  };
+  const controls = vm.runInNewContext(
+    source.slice(source.indexOf("let progressTimer"), source.indexOf("const toast =")) +
+    source.slice(source.indexOf("function setupMediaSessionActions"), source.indexOf("function applyVolume")) +
+    source.slice(source.indexOf("function onStateChange"), source.indexOf("function onPlayerError")) +
+    source.slice(source.indexOf("function setProgress"), source.indexOf("function startProgressLoop")) +
+    source.slice(source.indexOf("function loadAndPlay"), source.indexOf("function togglePlay")) +
+    source.slice(source.indexOf("function playPrev"), source.indexOf("function spawnPetals")) +
+    "\nsetupMediaSessionActions(); ({ onScrubStart, onScrubMove, onScrubEnd, onScrubKey, tickProgress, playPrev, loadAndPlay, onStateChange })",
+    {
+      ready: true, formatTime, player, previousAction, URL, index: 0, order: [0],
+      navigator: { mediaSession: { setActionHandler(name, handler) { media[name] = handler; } } },
+      window: { YT: { PlayerState: { ENDED: 0 } } }, endedAction, repeatMode,
+      stopProgressLoop() { events.push("stop"); }, setPlayingUI() {},
+      playNext() { events.push("next"); }, showToast(message) { events.push(message); },
+      currentSong: () => song, updateMeta() {}, ensurePlayer() { events.push("load"); },
+      el: { scrub, fill, knob: { style: {} }, currentTime, duration: total },
+    },
+  );
+  return { ...controls, fill, seeks, attributes, player, currentTime, classes, media, song, total, events };
+}
+
+test("a second pointer cannot move, cancel or finish another pointer's seek", () => {
+  const { onScrubStart, onScrubMove, onScrubEnd, fill, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 0, clientX: 25, button: 0, preventDefault() {} });
+  onScrubStart({ pointerId: 2, clientX: 75, button: 0, preventDefault() {} });
+  onScrubMove({ pointerId: 2, clientX: 80 });
+  assert.equal(fill.style.width, "25%");
+  onScrubEnd({ type: "pointerup", pointerId: 2, clientX: 90 });
+  onScrubEnd({ type: "pointercancel", pointerId: 3 });
+  assert.deepEqual(seeks, []);
+  onScrubMove({ pointerId: 0, clientX: 50 });
+  assert.equal(fill.style.width, "50%");
+  onScrubEnd({ type: "pointerup", pointerId: 0, clientX: 60 });
+  assert.deepEqual(seeks, [60]);
+});
+
+test("cancelling a seek releases the control without seeking", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 60 });
+  assert.deepEqual(seeks, []);
+  onScrubStart({ pointerId: 4, clientX: 50, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 4, clientX: 75 });
+  assert.deepEqual(seeks, [75]);
+});
+
+test("releasing an unrelated pointer does not commit a seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 10, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 2, clientX: 90 });
+  assert.deepEqual(seeks, []);
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 20 });
+  assert.deepEqual(seeks, [20]);
+});
+
+test("a secondary mouse button does not start a seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 2, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 25 });
+  assert.deepEqual(seeks, []);
+});
+
+test("a Control-click leaves the mouse context menu alone without seeking", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  let prevented = false;
+  onScrubStart({
+    pointerId: 1, pointerType: "mouse", clientX: 25, button: 0, ctrlKey: true,
+    preventDefault() { prevented = true; },
+  });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 25 });
+  assert.deepEqual(seeks, []);
+  assert.equal(prevented, false);
+});
+
+test("primary mouse and touch gestures still seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  for (const pointerType of ["mouse", "touch"]) {
+    onScrubStart({ pointerId: 1, pointerType, clientX: 25, button: 0, preventDefault() {} });
+    onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  }
+  assert.deepEqual(seeks, [50, 50]);
+});
+
+test("seek preview keeps the slider and accessible time in sync until cancellation", () => {
+  const { onScrubStart, onScrubMove, onScrubEnd, tickProgress, fill, attributes, player } = scrubHarness();
+  tickProgress();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  assert.equal(attributes["aria-valuenow"], "25");
+  assert.equal(attributes["aria-valuetext"], "0:25 of 1:40");
+  onScrubMove({ pointerId: 1, clientX: 75 });
+  player.getCurrentTime = () => 12;
+  tickProgress();
+  assert.equal(fill.style.width, "75%");
+  assert.equal(attributes["aria-valuenow"], "75");
+  assert.equal(attributes["aria-valuetext"], "1:15 of 1:40");
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  assert.equal(fill.style.width, "12%");
+  assert.equal(attributes["aria-valuenow"], "12");
+  assert.equal(attributes["aria-valuetext"], "0:12 of 1:40");
+});
+
+test("seek preview falls back to percent when duration is unavailable and clears on release", () => {
+  const { onScrubStart, onScrubEnd, attributes, seeks, player, currentTime } = scrubHarness();
+  player.getDuration = () => Infinity;
+  onScrubStart({ pointerId: 1, clientX: 50, button: 0, preventDefault() {} });
+  assert.equal(attributes["aria-valuenow"], "50");
+  assert.equal(attributes["aria-valuetext"], "50%");
+  assert.equal(currentTime.textContent, "50%");
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  assert.deepEqual(seeks, []);
+  assert.equal(attributes["aria-valuenow"], "0");
+});
+
+test("seek progress survives a transient player read failure and resumes on the next tick", () => {
+  const { tickProgress, player, currentTime, attributes } = scrubHarness();
+  tickProgress();
+  player.getCurrentTime = () => { throw new Error("loading"); };
+  tickProgress();
+  assert.equal(currentTime.textContent, "0:10");
+  player.getCurrentTime = () => 13;
+  player.getDuration = () => { throw new Error("loading"); };
+  tickProgress();
+  assert.equal(attributes["aria-valuetext"], "0:10 of 1:40");
+  player.getDuration = () => 100;
+  tickProgress();
+  assert.equal(attributes["aria-valuetext"], "0:13 of 1:40");
+});
+
+test("a cancelled seek restores confirmed progress when the player cannot be read", () => {
+  const { onScrubStart, onScrubEnd, tickProgress, player, attributes, fill } = scrubHarness();
+  tickProgress();
+  onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+  player.getCurrentTime = () => { throw new Error("loading"); };
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  assert.equal(fill.style.width, "10%");
+  assert.equal(attributes["aria-valuetext"], "0:10 of 1:40");
+});
+
+for (const action of ["loadAndPlay", "playPrev"]) {
+  test(`${action} resets a seek preview and ignores the stale release`, () => {
+    const controls = scrubHarness();
+    controls.onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+    controls[action](false);
+    controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+    assert.deepEqual(controls.seeks, action === "playPrev" ? [0] : []);
+    assert.equal(controls.classes.has("is-dragging"), false);
+    assert.equal(controls.fill.style.width, "0%");
+    assert.equal(controls.attributes["aria-valuenow"], "0");
+  });
+}
+
+test("a media session seek supersedes the pending pointer release", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+  controls.player.getDuration = () => 0;
+  controls.media.seekto({ seekTime: 40 });
+  controls.player.getDuration = () => 100;
+  controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  assert.deepEqual(controls.seeks, [40]);
+  assert.equal(controls.attributes["aria-valuetext"], "0:40 of 1:40");
+});
+
+test("seek preview retains the track duration across failed reads but never across a load", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.player.getDuration = () => { throw new Error("loading"); };
+  controls.onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  assert.equal(controls.attributes["aria-valuetext"], "0:25 of 1:40");
+  controls.onScrubMove({ pointerId: 1, clientX: 60 });
+  assert.equal(controls.attributes["aria-valuetext"], "1:00 of 1:40");
+  controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 60 });
+  controls.loadAndPlay(false);
+  controls.onScrubStart({ pointerId: 2, clientX: 75, button: 0, preventDefault() {} });
+  assert.equal(controls.attributes["aria-valuetext"], "75%");
+  controls.onScrubEnd({ type: "pointerup", pointerId: 2, clientX: 75 });
+  assert.deepEqual(controls.seeks, [60]);
+});
+
+for (const action of ["previous", "repeat"]) {
+  test(`${action} restart keeps the last known duration after seeking`, () => {
+    const controls = scrubHarness();
+    controls.tickProgress();
+    controls.player.getDuration = () => 0;
+    controls.player.playVideo = () => {};
+    if (action === "repeat") controls.onStateChange({ data: 0 });
+    else controls.playPrev();
+    controls.tickProgress();
+    assert.deepEqual(controls.seeks, [0]);
+    assert.equal(controls.attributes["aria-valuetext"], "0:00 of 1:40");
+  });
+}
+
+test("keyboard seek reads duration once and uses the last confirmed elapsed time on failure", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  let reads = 0;
+  controls.player.getDuration = () => ++reads === 1 ? 100 : 200;
+  controls.player.getCurrentTime = () => { throw new Error("loading"); };
+  controls.onScrubKey({ key: "ArrowRight", preventDefault() {} });
+  assert.equal(reads, 1);
+  assert.deepEqual(controls.seeks, [15]);
+});
+
+test("a seek can use a duration first learned during the drag", () => {
+  const controls = scrubHarness();
+  controls.onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  controls.player.getDuration = () => 0;
+  controls.onScrubMove({ pointerId: 1, clientX: 45 });
+  assert.equal(controls.attributes["aria-valuetext"], "0:45 of 1:40");
+  controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 60 });
+  assert.deepEqual(controls.seeks, [60]);
+});
+
+test("failed external seek restores confirmed progress and clears an unfinished drag", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+  const seek = controls.player.seekTo;
+  controls.player.seekTo = () => { throw new Error("loading"); };
+  controls.media.seekto({ seekTime: 40 });
+  controls.player.seekTo = seek;
+  controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  assert.deepEqual(controls.seeks, []);
+  assert.equal(controls.attributes["aria-valuetext"], "0:10 of 1:40");
+});
+
+test("a seek cannot reuse the previous video's duration while the player switches tracks", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.song.youtubeId = "bbbbbbbbbbb";
+  controls.loadAndPlay(false);
+  controls.tickProgress();
+  controls.onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  controls.media.seekto({ seekTime: 20 });
+  controls.player.getVideoData = () => ({ video_id: controls.song.youtubeId });
+  controls.player.getDuration = () => 0;
+  controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  controls.onScrubKey({ key: "End", preventDefault() {} });
+  assert.deepEqual(controls.seeks, []);
+  assert.equal(controls.currentTime.textContent, "0:00");
+  controls.player.getDuration = () => 80;
+  controls.onScrubKey({ key: "End", preventDefault() {} });
+  assert.deepEqual(controls.seeks, [80]);
+});
+
+test("a media seek with unknown duration preserves elapsed time until the next valid tick", () => {
+  const controls = scrubHarness();
+  controls.player.getDuration = () => 0;
+  controls.media.seekto({ seekTime: 70 });
+  controls.tickProgress();
+  assert.deepEqual(controls.seeks, [70]);
+  assert.equal(controls.currentTime.textContent, "1:10");
+  assert.equal(controls.total.textContent, "--:--");
+  assert.equal(controls.attributes["aria-valuetext"], "1:10 elapsed");
+  controls.player.getDuration = () => 100;
+  controls.player.getCurrentTime = () => 72;
+  controls.tickProgress();
+  assert.equal(controls.attributes["aria-valuetext"], "1:12 of 1:40");
+});
+
+test("a seek waits for identifiable player metadata and recovers on the matching video", () => {
+  const controls = scrubHarness();
+  controls.player.getVideoData = () => { throw new Error("loading"); };
+  controls.media.seekto({ seekTime: 30 });
+  controls.player.getVideoData = () => ({});
+  controls.tickProgress();
+  controls.onScrubKey({ key: "End", preventDefault() {} });
+  assert.deepEqual(controls.seeks, []);
+  controls.player.getVideoData = () => ({ video_id: controls.song.youtubeId });
+  controls.media.seekto({ seekTime: 30 });
+  assert.deepEqual(controls.seeks, [30]);
+});
+
+test("a player with only a video URL still checks the track before a seek", () => {
+  const controls = scrubHarness();
+  delete controls.player.getVideoData;
+  controls.player.getVideoUrl = () => "https://example.org/watch?v=bbbbbbbbbbb";
+  controls.media.seekto({ seekTime: 30 });
+  assert.deepEqual(controls.seeks, []);
+  controls.player.getVideoUrl = () => "https://example.org/watch?v=aaaaaaaaaaa";
+  controls.media.seekto({ seekTime: 30 });
+  assert.deepEqual(controls.seeks, [30]);
+});
+
+test("seek falls back to the video URL for empty or throwing metadata, never a conflicting id", () => {
+  const controls = scrubHarness();
+  controls.player.getVideoUrl = () => "https://example.org/watch?v=aaaaaaaaaaa";
+  controls.player.getVideoData = () => ({ video_id: "" });
+  controls.media.seekto({ seekTime: 30 });
+  controls.player.getVideoData = () => { throw new Error("loading"); };
+  controls.media.seekto({ seekTime: 40 });
+  controls.player.getVideoData = () => ({ video_id: "bbbbbbbbbbb" });
+  controls.media.seekto({ seekTime: 50 });
+  assert.deepEqual(controls.seeks, [30, 40]);
+});
+
+test("previous restarts from confirmed elapsed time if video identity is temporarily unavailable", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.player.getVideoData = () => ({});
+  controls.player.getCurrentTime = () => 0;
+  controls.playPrev();
+  assert.deepEqual(controls.seeks, [0]);
+  assert.equal(controls.attributes["aria-valuetext"], "0:00 of 1:40");
+  controls.loadAndPlay(false);
+  controls.player.getCurrentTime = () => 60;
+  controls.playPrev();
+  assert.deepEqual(controls.seeks, [0]);
+  assert.deepEqual(controls.events, ["load"]);
+});
+
+test("an ended event with unavailable metadata still restarts repeat-one", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.player.getVideoData = () => { throw new Error("loading"); };
+  controls.player.playVideo = () => controls.events.push("play");
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, ["stop", "play"]);
+  assert.deepEqual(controls.seeks, [0]);
+  assert.equal(controls.attributes["aria-valuetext"], "0:00 of 1:40");
+});
+
+test("an ended event accepts unknown identity but ignores a known previous video", () => {
+  const controls = scrubHarness("all");
+  controls.player.getVideoData = () => ({ video_id: "bbbbbbbbbbb" });
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, []);
+  controls.player.getVideoData = () => ({});
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, ["stop", "next"]);
 });
