@@ -676,3 +676,24 @@ test("a secondary mouse button does not start a seek", () => {
   onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 25 });
   assert.deepEqual(seeks, []);
 });
+
+test("a Control-click leaves the mouse context menu alone without seeking", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  let prevented = false;
+  onScrubStart({
+    pointerId: 1, pointerType: "mouse", clientX: 25, button: 0, ctrlKey: true,
+    preventDefault() { prevented = true; },
+  });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 25 });
+  assert.deepEqual(seeks, []);
+  assert.equal(prevented, false);
+});
+
+test("primary mouse and touch gestures still seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  for (const pointerType of ["mouse", "touch"]) {
+    onScrubStart({ pointerId: 1, pointerType, clientX: 25, button: 0, preventDefault() {} });
+    onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+  }
+  assert.deepEqual(seeks, [50, 50]);
+});

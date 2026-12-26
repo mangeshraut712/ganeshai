@@ -725,6 +725,8 @@ import {
 
   function onScrubStart(e) {
     if (!ready || e.button !== 0 || scrubPointerId !== null) return;
+    // macOS can report a context-menu Control-click as a primary mouse press.
+    if (e.pointerType === "mouse" && e.ctrlKey) return;
     scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
     const frac = fractionFromEvent(e);
