@@ -232,3 +232,24 @@ for (const reason of ["block", "pause"]) {
     assert.equal(f.calls.at(-1), "pause");
   });
 }
+
+test("a paused cue ignores stale playing from the previously created video", async () => {
+  const f = fixture();
+  f.actions.play();
+  await new Promise(setImmediate);
+  f.song.youtubeId = "BBBBBBBBBBB";
+  f.song.mismatch = true;
+  f.actions.pause();
+  const active = f.attempts[0];
+  active.events.onReady(active);
+  await new Promise(setImmediate);
+  assert.deepEqual(f.calls, ["cue:BBBBBBBBBBB"]);
+  f.states.length = 0;
+  active.target.state = 2;
+  active.events.onStateChange({ ...active, data: 1 });
+  assert.deepEqual(f.states, []);
+  f.toggle();
+  assert.equal(f.calls.at(-1), "play");
+  active.events.onStateChange({ ...active, data: 1 });
+  assert.equal(f.states.at(-1), true);
+});

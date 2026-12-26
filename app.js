@@ -120,6 +120,7 @@ import {
   let skipTimer = null;
   let startState = "idle";
   // A load may still expose the previous id after Pause or a blocked start.
+  // Cueing a paused selection does not request playback, so it stays false.
   let awaitingTrack = false;
   let userStarted = false;
   let consecutiveErrors = 0;
@@ -555,7 +556,7 @@ import {
               ready = true;
               player = event.target;
               startState = userStarted ? "pending" : "idle";
-              awaitingTrack = plan.action !== "stay";
+              awaitingTrack = plan.action === "load";
               applyVolume();
               if (plan.action === "load") {
                 player.loadVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
@@ -726,7 +727,7 @@ import {
     setBufferingUI(false);
 
     const payload = { videoId: song.youtubeId, startSeconds: START_SECONDS };
-    awaitingTrack = true;
+    awaitingTrack = Boolean(autoplay && userStarted);
     try {
       if (autoplay && userStarted) {
         player.loadVideoById(payload);
@@ -771,6 +772,7 @@ import {
       }
     } else if (action !== "pause") {
       startState = "pending";
+      if (playerMatchesSong() !== true) awaitingTrack = true;
       player.playVideo();
     }
   }
