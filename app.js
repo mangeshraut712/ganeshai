@@ -339,16 +339,28 @@ import {
   function renderProgress({ current, duration }, previewFraction = null) {
     const d = Number.isFinite(duration) && duration > 0 ? duration : 0;
     const preview = previewFraction !== null;
-    const c = preview ? d * previewFraction : clamp(current || 0, 0, d);
+    const c = preview ? d * previewFraction : clamp(current || 0, 0, d || Infinity);
     const pct = (previewFraction ?? (d ? c / d : 0)) * 100;
     const time = preview && !d ? `${Math.round(pct)}%` : formatTime(c);
-    const total = formatTime(d);
+    const total = d ? formatTime(d) : "--:--";
     el.fill.style.width = `${pct}%`;
     el.knob.style.left = `${pct}%`;
     el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
-    el.scrub.setAttribute("aria-valuetext", preview && !d ? time : `${time} of ${total}`);
+    el.scrub.setAttribute("aria-valuetext", d ? `${time} of ${total}` : preview ? time : `${time} elapsed`);
     el.currentTime.textContent = time;
     el.duration.textContent = total;
+  }
+
+  // The iframe may still report the previous track after a queue change.
+  function playerMatchesSong() {
+    try {
+      const id = typeof player?.getVideoData === "function"
+        ? player.getVideoData()?.video_id
+        : new URL(player.getVideoUrl()).searchParams.get("v");
+      return Boolean(id) && id === currentSong()?.youtubeId;
+    } catch {
+      return false;
+    }
   }
 
   function playerDuration() {
@@ -371,6 +383,10 @@ import {
 
   function tickProgress() {
     if (scrubPointerId !== null) return;
+    if (!playerMatchesSong()) {
+      renderProgress(confirmedProgress);
+      return;
+    }
     const duration = playerDuration();
     const current = playerTime();
     if (duration && current !== null) setProgress(current, duration);
@@ -608,6 +624,7 @@ import {
         tickProgress();
         break;
       case S.ENDED: {
+        if (!playerMatchesSong()) return;
         setPlayingUI(false);
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
@@ -714,7 +731,7 @@ import {
   }
 
   function playPrev() {
-    const currentTime = playerTime() ?? confirmedProgress.current;
+    const currentTime = playerMatchesSong() ? playerTime() ?? confirmedProgress.current : 0;
     consecutiveErrors = 0;
     const action = previousAction({ currentTime, index, length: order.length });
     if (action.type === "restart" && player && typeof player.seekTo === "function") {
@@ -736,13 +753,14 @@ import {
   function trackDuration() {
     // A new load clears confirmedProgress. Keep this track's known length across
     // transient player failures, including a length first read during a drag.
+    if (!playerMatchesSong()) return 0;
     const duration = playerDuration();
     if (duration) confirmedProgress.duration = duration;
     return confirmedProgress.duration;
   }
 
   function seekToTime(seconds, duration = trackDuration()) {
-    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function") {
+    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function" || !playerMatchesSong()) {
       if (scrubPointerId === null) renderProgress(confirmedProgress);
       return;
     }
@@ -758,7 +776,7 @@ import {
   }
 
   function onScrubStart(e) {
-    if (!ready || e.button !== 0 || scrubPointerId !== null) return;
+    if (!ready || e.button !== 0 || scrubPointerId !== null || !playerMatchesSong()) return;
     // macOS can report a context-menu Control-click as a primary mouse press.
     if (e.pointerType === "mouse" && e.ctrlKey) return;
     scrubPointerId = e.pointerId;
