@@ -7,7 +7,7 @@ import { classifyFetch } from "../radio-core.js";
 const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8")
   .replace(/^import .+ from "\.\/radio-core\.js";$/m, "");
 
-function worker({ network, entries = {} } = {}) {
+function worker({ network, entries = {}, failOpen = false, failMatch = () => false } = {}) {
   const listeners = new Map();
   const store = new Map(Object.entries(entries));
   const fetched = [];
@@ -24,8 +24,12 @@ function worker({ network, entries = {} } = {}) {
       skipWaiting: async () => { events.skipWaiting += 1; },
     },
     caches: {
-      open: async () => ({
-        match: async (request) => store.get(typeof request === "string" ? request : request.url),
+      open: async () => failOpen ? Promise.reject(new Error("storage unavailable")) : ({
+        match: async (request) => {
+          const key = typeof request === "string" ? request : request.url;
+          if (failMatch(key)) throw new Error("lookup failed");
+          return store.get(key);
+        },
         put: async (request, value) => { store.set(request.url, value); },
         addAll: async (assets) => { events.added = assets; },
       }),
@@ -124,4 +128,35 @@ test("offline requests with nothing cached get a plain-text 503", async () => {
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("Content-Type"), "text/plain; charset=utf-8");
   assert.equal(await response.text(), "Offline");
+});
+
+for (const [fault, options] of [
+  ["open", { failOpen: true }],
+  ["match", { failMatch: () => true }],
+]) {
+  test(`failed cache ${fault} still allows online requests`, async () => {
+    const network = fresh();
+    const sw = worker({ network, ...options });
+    const urls = ["https://radio.example/ganesh-logo.webp", "https://radio.example/app.js"];
+    for (const url of urls) assert.equal(await sw.dispatch(url), network);
+    assert.deepEqual(sw.fetched, urls);
+  });
+
+  test(`failed cache ${fault} returns the offline response for an unavailable page`, async () => {
+    const sw = worker({ network: new Error("offline"), ...options });
+    const response = await sw.dispatch("https://radio.example/?song=3", { mode: "navigate" });
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), "Offline");
+  });
+}
+
+test("a failed navigation lookup still allows the cached index fallback", async () => {
+  const index = { body: "shell" };
+  const url = "https://radio.example/?song=3";
+  const sw = worker({
+    network: new Error("offline"),
+    entries: { "./index.html": index },
+    failMatch: (key) => key === url,
+  });
+  assert.equal(await sw.dispatch(url, { mode: "navigate" }), index);
 });
