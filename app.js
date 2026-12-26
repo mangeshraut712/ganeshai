@@ -115,7 +115,7 @@ import {
   let activeTab = "all"; // "all" | "favs"
   let order = SONGS.map((_, i) => i);
   let progressTimer = null;
-  let dragging = false;
+  let scrubPointerId = null;
   let skipTimer = null;
   let userStarted = false;
   let consecutiveErrors = 0;
@@ -331,7 +331,7 @@ import {
     const d = duration > 0 ? duration : 0;
     const c = clamp(current || 0, 0, d || 0);
     const pct = d ? (c / d) * 100 : 0;
-    if (!dragging) {
+    if (scrubPointerId === null) {
       el.fill.style.width = `${pct}%`;
       el.knob.style.left = `${pct}%`;
       el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
@@ -724,8 +724,8 @@ import {
   }
 
   function onScrubStart(e) {
-    if (!ready) return;
-    dragging = true;
+    if (!ready || e.button !== 0 || scrubPointerId !== null) return;
+    scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
     const frac = fractionFromEvent(e);
     el.fill.style.width = `${frac * 100}%`;
@@ -734,15 +734,15 @@ import {
   }
 
   function onScrubMove(e) {
-    if (!dragging) return;
+    if (e.pointerId !== scrubPointerId) return;
     const frac = fractionFromEvent(e);
     el.fill.style.width = `${frac * 100}%`;
     el.knob.style.left = `${frac * 100}%`;
   }
 
   function onScrubEnd(e) {
-    if (!dragging) return;
-    dragging = false;
+    if (e.pointerId !== scrubPointerId) return;
+    scrubPointerId = null;
     el.scrub.classList.remove("is-dragging");
     if (e.type === "pointercancel") {
       tickProgress();

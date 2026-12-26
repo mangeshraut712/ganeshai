@@ -613,3 +613,66 @@ test("a failing last track ends the playlist when repeat is off, like endedActio
     "skip",
   );
 });
+
+function scrubHarness() {
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const seeks = [];
+  const fill = { style: {} };
+  const scrub = {
+    classList: { add() {}, remove() {} },
+    querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, width: 100 }) }),
+  };
+  const controls = vm.runInNewContext(
+    source.slice(source.indexOf("let progressTimer"), source.indexOf("const toast =")) +
+    source.slice(source.indexOf("function fractionFromEvent"), source.indexOf("function onScrubKey")) +
+    "\n({ onScrubStart, onScrubMove, onScrubEnd })",
+    {
+      ready: true, el: { scrub, fill, knob: { style: {} } },
+      player: { getDuration: () => 100, seekTo: (time) => seeks.push(time) },
+      setProgress() {}, tickProgress() {},
+    },
+  );
+  return { ...controls, fill, seeks };
+}
+
+test("a second pointer cannot move, cancel or finish another pointer's seek", () => {
+  const { onScrubStart, onScrubMove, onScrubEnd, fill, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 0, clientX: 25, button: 0, preventDefault() {} });
+  onScrubStart({ pointerId: 2, clientX: 75, button: 0, preventDefault() {} });
+  onScrubMove({ pointerId: 2, clientX: 80 });
+  assert.equal(fill.style.width, "25%");
+  onScrubEnd({ type: "pointerup", pointerId: 2, clientX: 90 });
+  onScrubEnd({ type: "pointercancel", pointerId: 3 });
+  assert.deepEqual(seeks, []);
+  onScrubMove({ pointerId: 0, clientX: 50 });
+  assert.equal(fill.style.width, "50%");
+  onScrubEnd({ type: "pointerup", pointerId: 0, clientX: 60 });
+  assert.deepEqual(seeks, [60]);
+});
+
+test("cancelling a seek releases the control without seeking", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 60 });
+  assert.deepEqual(seeks, []);
+  onScrubStart({ pointerId: 4, clientX: 50, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 4, clientX: 75 });
+  assert.deepEqual(seeks, [75]);
+});
+
+test("releasing an unrelated pointer does not commit a seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 10, button: 0, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 2, clientX: 90 });
+  assert.deepEqual(seeks, []);
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 20 });
+  assert.deepEqual(seeks, [20]);
+});
+
+test("a secondary mouse button does not start a seek", () => {
+  const { onScrubStart, onScrubEnd, seeks } = scrubHarness();
+  onScrubStart({ pointerId: 1, clientX: 25, button: 2, preventDefault() {} });
+  onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 25 });
+  assert.deepEqual(seeks, []);
+});
