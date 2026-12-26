@@ -188,11 +188,7 @@ import {
       ["pause", () => { if (playing) togglePlay(); }],
       ["previoustrack", () => playPrev()],
       ["nexttrack", () => playNext()],
-      ["seekto", (details) => {
-        if (player && typeof player.seekTo === "function" && details.seekTime !== undefined) {
-          player.seekTo(details.seekTime, true);
-        }
-      }],
+      ["seekto", (details) => seekToTime(details.seekTime)],
     ];
 
     actions.forEach(([action, handler]) => {
@@ -364,16 +360,20 @@ import {
     }
   }
 
+  function playerTime() {
+    try {
+      const current = player?.getCurrentTime?.();
+      return Number.isFinite(current) ? current : null;
+    } catch {
+      return null;
+    }
+  }
+
   function tickProgress() {
     if (scrubPointerId !== null) return;
     const duration = playerDuration();
-    let current;
-    try {
-      current = player?.getCurrentTime?.();
-    } catch {
-      // A transient read failure must not replace the last confirmed position.
-    }
-    if (duration && Number.isFinite(current)) setProgress(current, duration);
+    const current = playerTime();
+    if (duration && current !== null) setProgress(current, duration);
     else renderProgress(confirmedProgress);
   }
 
@@ -612,8 +612,7 @@ import {
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
-          player.seekTo(0, true);
-          setProgress(0, playerDuration());
+          seekToTime(0);
           player.playVideo();
         } else if (action === "stop") {
           showToast("End of playlist");
@@ -715,17 +714,11 @@ import {
   }
 
   function playPrev() {
-    let currentTime = 0;
-    try {
-      currentTime = player?.getCurrentTime?.() || 0;
-    } catch {
-      currentTime = 0;
-    }
+    const currentTime = playerTime() ?? confirmedProgress.current;
     consecutiveErrors = 0;
     const action = previousAction({ currentTime, index, length: order.length });
     if (action.type === "restart" && player && typeof player.seekTo === "function") {
-      player.seekTo(0, true);
-      setProgress(0, playerDuration());
+      seekToTime(0);
       return;
     }
     index = action.index;
@@ -740,15 +733,28 @@ import {
     return clamp((clientX - rect.left) / rect.width, 0, 1);
   }
 
-  function seekToFraction(frac) {
-    const dur = playerDuration();
-    if (!dur) {
+  function trackDuration() {
+    // A new load clears confirmedProgress. Keep this track's known length across
+    // transient player failures, including a length first read during a drag.
+    const duration = playerDuration();
+    if (duration) confirmedProgress.duration = duration;
+    return confirmedProgress.duration;
+  }
+
+  function seekToTime(seconds, duration = trackDuration()) {
+    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function") {
+      if (scrubPointerId === null) renderProgress(confirmedProgress);
+      return;
+    }
+    const target = duration ? clamp(seconds, 0, duration) : Math.max(0, seconds);
+    if (scrubPointerId !== null) finishScrub();
+    try {
+      player.seekTo(target, true);
+    } catch {
       renderProgress(confirmedProgress);
       return;
     }
-    const t = dur * frac;
-    player.seekTo(t, true);
-    setProgress(t, dur);
+    setProgress(target, duration);
   }
 
   function onScrubStart(e) {
@@ -757,13 +763,13 @@ import {
     if (e.pointerType === "mouse" && e.ctrlKey) return;
     scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
-    renderProgress({ duration: playerDuration() }, fractionFromEvent(e));
+    renderProgress({ duration: trackDuration() }, fractionFromEvent(e));
     e.preventDefault();
   }
 
   function onScrubMove(e) {
     if (e.pointerId !== scrubPointerId) return;
-    renderProgress({ duration: playerDuration() }, fractionFromEvent(e));
+    renderProgress({ duration: trackDuration() }, fractionFromEvent(e));
   }
 
   function onScrubEnd(e) {
@@ -774,16 +780,17 @@ import {
       return;
     }
     const point = e.changedTouches ? e.changedTouches[0] : e;
-    const frac = fractionFromEvent(point);
-    seekToFraction(frac);
+    const duration = trackDuration();
+    if (duration) seekToTime(duration * fractionFromEvent(point), duration);
+    else renderProgress(confirmedProgress);
   }
 
   function onScrubKey(e) {
     if (!ready || !player) return;
-    const duration = playerDuration();
+    const duration = trackDuration();
     if (!duration) return;
 
-    const current = player.getCurrentTime?.() || 0;
+    const current = playerTime() ?? confirmedProgress.current;
     let next = current;
     if (e.key === "ArrowLeft") next -= 5;
     else if (e.key === "ArrowRight") next += 5;
@@ -792,7 +799,7 @@ import {
     else return;
 
     e.preventDefault();
-    seekToFraction(clamp(next / duration, 0, 1));
+    seekToTime(next, duration);
   }
 
   // ── Decorative bits ──────────────────────────
