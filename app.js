@@ -1078,7 +1078,7 @@ import {
 
     window.addEventListener("storage", (event) => {
       if (event.key !== null && event.key !== "ganesh_favs") return;
-      favorites = favoriteStore.refresh();
+      favorites = favoriteStore.refresh(event.newValue, event.oldValue);
       refreshFavoriteUI();
     });
 

@@ -78,3 +78,59 @@ test("repeated stale remove actions do not restore a favorite", () => {
   second.toggle(A);
   assert.deepEqual([...open().refresh()], []);
 });
+
+for (const failure of ["getItem", "setItem"]) {
+  test(`a later remote removal survives recovery from failed ${failure}`, () => {
+    const { first, second, storage, open } = tabs();
+    const original = storage[failure];
+    storage[failure] = () => { throw Error("unavailable"); };
+    first.toggle(A);
+    storage[failure] = original;
+    second.toggle(A);
+    assert.deepEqual([...first.refresh()], [A]);
+    second.toggle(A);
+    assert.deepEqual([...first.refresh()], []);
+    first.toggle(B);
+    assert.deepEqual([...open().refresh()], [B]);
+  });
+}
+
+test("a removal acknowledged elsewhere cannot erase a later re-add", () => {
+  const { first, second, storage, open } = tabs();
+  first.toggle(A);
+  second.refresh();
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error("unavailable"); };
+  first.toggle(A);
+  storage.setItem = write;
+  second.toggle(A);
+  assert.deepEqual([...first.refresh()], []);
+  second.toggle(A);
+  first.toggle(B);
+  assert.deepEqual([...open().refresh()], [A, B]);
+});
+
+test("a queued event can acknowledge an edit even if the next update already arrived", () => {
+  const { first, second, storage, open } = tabs();
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error("unavailable"); };
+  first.toggle(A);
+  storage.setItem = write;
+  second.toggle(A);
+  const acknowledgement = storage.value;
+  second.toggle(A);
+  assert.deepEqual([...first.refresh(acknowledgement)], []);
+  first.toggle(B);
+  assert.deepEqual([...open().refresh()], [B]);
+});
+
+test("an older notification about another favorite cannot acknowledge a pending removal", () => {
+  const { first, storage } = tabs();
+  first.toggle(A);
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error("unavailable"); };
+  first.toggle(A);
+  storage.setItem = write;
+  // Queued before A was selected, this notification only added B.
+  assert.deepEqual([...first.refresh(JSON.stringify([B]), "[]")], []);
+});
