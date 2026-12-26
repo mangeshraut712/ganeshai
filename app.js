@@ -351,16 +351,23 @@ import {
     el.duration.textContent = total;
   }
 
-  // The iframe may still report the previous track after a queue change.
+  // A missing id can be transient. Only an explicit mismatch proves the event
+  // belongs to the previous track. General seeks still require a positive match.
   function playerMatchesSong() {
+    let id;
     try {
-      const id = typeof player?.getVideoData === "function"
-        ? player.getVideoData()?.video_id
-        : new URL(player.getVideoUrl()).searchParams.get("v");
-      return Boolean(id) && id === currentSong()?.youtubeId;
+      id = player?.getVideoData?.()?.video_id;
     } catch {
-      return false;
+      // Try the URL while the iframe metadata is unavailable.
     }
+    if (!id) {
+      try {
+        id = new URL(player.getVideoUrl()).searchParams.get("v");
+      } catch {
+        return null;
+      }
+    }
+    return id ? id === currentSong()?.youtubeId : null;
   }
 
   function playerDuration() {
@@ -624,12 +631,13 @@ import {
         tickProgress();
         break;
       case S.ENDED: {
-        if (!playerMatchesSong()) return;
+        const matches = playerMatchesSong();
+        if (matches === false) return;
         setPlayingUI(false);
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
-          seekToTime(0);
+          restartTrack(matches);
           player.playVideo();
         } else if (action === "stop") {
           showToast("End of playlist");
@@ -731,11 +739,13 @@ import {
   }
 
   function playPrev() {
-    const currentTime = playerMatchesSong() ? playerTime() ?? confirmedProgress.current : 0;
+    const matches = playerMatchesSong();
+    const elapsed = matches ? playerTime() : null;
+    const currentTime = matches === false ? 0 : elapsed ?? confirmedProgress.current;
     consecutiveErrors = 0;
     const action = previousAction({ currentTime, index, length: order.length });
     if (action.type === "restart" && player && typeof player.seekTo === "function") {
-      seekToTime(0);
+      restartTrack(matches);
       return;
     }
     index = action.index;
@@ -759,8 +769,22 @@ import {
     return confirmedProgress.duration;
   }
 
+  function restartTrack(matches) {
+    if (matches === false) return;
+    const duration = matches ? playerDuration() : 0;
+    commitSeek(0, duration || confirmedProgress.duration);
+  }
+
   function seekToTime(seconds, duration = trackDuration()) {
-    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function" || !playerMatchesSong()) {
+    if (!playerMatchesSong()) {
+      if (scrubPointerId === null) renderProgress(confirmedProgress);
+      return;
+    }
+    commitSeek(seconds, duration);
+  }
+
+  function commitSeek(seconds, duration) {
+    if (!Number.isFinite(seconds) || typeof player?.seekTo !== "function") {
       if (scrubPointerId === null) renderProgress(confirmedProgress);
       return;
     }

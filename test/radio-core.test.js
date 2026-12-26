@@ -615,7 +615,8 @@ test("a failing last track ends the playlist when repeat is off, like endedActio
   );
 });
 
-function scrubHarness() {
+function scrubHarness(repeatMode = "one") {
+  const events = [];
   const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const seeks = [];
   const fill = { style: {} };
@@ -645,13 +646,14 @@ function scrubHarness() {
     {
       ready: true, formatTime, player, previousAction, URL, index: 0, order: [0],
       navigator: { mediaSession: { setActionHandler(name, handler) { media[name] = handler; } } },
-      window: { YT: { PlayerState: { ENDED: 0 } } }, endedAction, repeatMode: "one",
-      stopProgressLoop() {}, setPlayingUI() {},
-      currentSong: () => song, updateMeta() {},
+      window: { YT: { PlayerState: { ENDED: 0 } } }, endedAction, repeatMode,
+      stopProgressLoop() { events.push("stop"); }, setPlayingUI() {},
+      playNext() { events.push("next"); }, showToast(message) { events.push(message); },
+      currentSong: () => song, updateMeta() {}, ensurePlayer() { events.push("load"); },
       el: { scrub, fill, knob: { style: {} }, currentTime, duration: total },
     },
   );
-  return { ...controls, fill, seeks, attributes, player, currentTime, classes, media, song, total };
+  return { ...controls, fill, seeks, attributes, player, currentTime, classes, media, song, total, events };
 }
 
 test("a second pointer cannot move, cancel or finish another pointer's seek", () => {
@@ -917,4 +919,52 @@ test("a player with only a video URL still checks the track before a seek", () =
   controls.player.getVideoUrl = () => "https://example.org/watch?v=aaaaaaaaaaa";
   controls.media.seekto({ seekTime: 30 });
   assert.deepEqual(controls.seeks, [30]);
+});
+
+test("seek falls back to the video URL for empty or throwing metadata, never a conflicting id", () => {
+  const controls = scrubHarness();
+  controls.player.getVideoUrl = () => "https://example.org/watch?v=aaaaaaaaaaa";
+  controls.player.getVideoData = () => ({ video_id: "" });
+  controls.media.seekto({ seekTime: 30 });
+  controls.player.getVideoData = () => { throw new Error("loading"); };
+  controls.media.seekto({ seekTime: 40 });
+  controls.player.getVideoData = () => ({ video_id: "bbbbbbbbbbb" });
+  controls.media.seekto({ seekTime: 50 });
+  assert.deepEqual(controls.seeks, [30, 40]);
+});
+
+test("previous restarts from confirmed elapsed time if video identity is temporarily unavailable", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.player.getVideoData = () => ({});
+  controls.player.getCurrentTime = () => 0;
+  controls.playPrev();
+  assert.deepEqual(controls.seeks, [0]);
+  assert.equal(controls.attributes["aria-valuetext"], "0:00 of 1:40");
+  controls.loadAndPlay(false);
+  controls.player.getCurrentTime = () => 60;
+  controls.playPrev();
+  assert.deepEqual(controls.seeks, [0]);
+  assert.deepEqual(controls.events, ["load"]);
+});
+
+test("an ended event with unavailable metadata still restarts repeat-one", () => {
+  const controls = scrubHarness();
+  controls.tickProgress();
+  controls.player.getVideoData = () => { throw new Error("loading"); };
+  controls.player.playVideo = () => controls.events.push("play");
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, ["stop", "play"]);
+  assert.deepEqual(controls.seeks, [0]);
+  assert.equal(controls.attributes["aria-valuetext"], "0:00 of 1:40");
+});
+
+test("an ended event accepts unknown identity but ignores a known previous video", () => {
+  const controls = scrubHarness("all");
+  controls.player.getVideoData = () => ({ video_id: "bbbbbbbbbbb" });
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, []);
+  controls.player.getVideoData = () => ({});
+  controls.onStateChange({ data: 0 });
+  assert.deepEqual(controls.events, ["stop", "next"]);
 });
