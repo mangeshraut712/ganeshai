@@ -118,6 +118,9 @@ import {
   let scrubPointerId = null;
   let confirmedProgress = { current: 0, duration: 0 };
   let skipTimer = null;
+  let startState = "idle";
+  // A load may still expose the previous id after Pause or a blocked start.
+  let awaitingTrack = false;
   let userStarted = false;
   let consecutiveErrors = 0;
 
@@ -184,8 +187,8 @@ import {
   function setupMediaSessionActions() {
     if (!("mediaSession" in navigator)) return;
     const actions = [
-      ["play", () => { if (!playing) togglePlay(); }],
-      ["pause", () => { if (playing) togglePlay(); }],
+      ["play", () => requestPlayback("play")],
+      ["pause", () => requestPlayback("pause")],
       ["previoustrack", () => playPrev()],
       ["nexttrack", () => playNext()],
       ["seekto", (details) => seekToTime(details.seekTime)],
@@ -351,8 +354,8 @@ import {
     el.duration.textContent = total;
   }
 
-  // A missing id can be transient. Only an explicit mismatch proves the event
-  // belongs to the previous track. General seeks still require a positive match.
+  // The iframe can report the old id during a load. Only seek or display
+  // progress once the metadata positively identifies the selected track.
   function playerMatchesSong() {
     let id;
     try {
@@ -551,6 +554,8 @@ import {
               clearTimeout(timer);
               ready = true;
               player = event.target;
+              startState = userStarted ? "pending" : "idle";
+              awaitingTrack = plan.action !== "stay";
               applyVolume();
               if (plan.action === "load") {
                 player.loadVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
@@ -561,7 +566,18 @@ import {
               setProgress(0, 0);
               resolve({ player, switched: plan.action !== "stay" });
             },
-            onStateChange,
+            onStateChange: (event) => {
+              if (ready && event.target === player) onStateChange(event);
+            },
+            onAutoplayBlocked: (event) => {
+              if (!ready || event.target !== player || startState !== "pending") return;
+              if (!awaitingTrack && playerMatchesSong() === false) return;
+              startState = "retry";
+              cancelPendingSkip();
+              setPlayingUI(false);
+              stopProgressLoop();
+              showToast("Playback blocked. Press Play to try again.");
+            },
             onError: (event) => {
               if (settled && (!ready || event.target !== player)) return;
               onPlayerError(event);
@@ -593,23 +609,21 @@ import {
       return player;
     }
 
-    if (!playerPromise) {
-      setBufferingUI(true);
-      playerPromise = createPlayer().catch((error) => {
-        playerPromise = null;
-        ready = false;
-        player = null;
-        resetPlayerMount();
-        setBufferingUI(false);
-        throw error;
-      });
-    }
-
+    // Only one continuation may start playback. Commands during setup update
+    // userStarted, which also decides whether a changed selection is cued.
+    setBufferingUI(true);
+    if (playerPromise) return;
+    playerPromise = createPlayer();
     try {
       const result = await playerPromise;
-      if (autoplay && result && !result.switched) result.player.playVideo();
-      return result?.player ?? null;
+      if (autoplay && userStarted && !result.switched) result.player.playVideo();
+      return result.player;
     } catch (error) {
+      playerPromise = null;
+      ready = false;
+      player = null;
+      resetPlayerMount();
+      setBufferingUI(false);
       console.error(error);
       showToast("Could not reach YouTube. Check your connection.");
       return null;
@@ -618,8 +632,12 @@ import {
 
   function onStateChange(event) {
     const S = window.YT.PlayerState;
+    if (awaitingTrack && playerMatchesSong() === true) awaitingTrack = false;
     switch (event.data) {
       case S.PLAYING:
+        if (!awaitingTrack && playerMatchesSong() === false) return;
+        startState = "idle";
+        cancelPendingSkip();
         consecutiveErrors = 0;
         setPlayingUI(true);
         startProgressLoop();
@@ -637,6 +655,7 @@ import {
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
+          startState = "pending";
           restartTrack(matches);
           player.playVideo();
         } else if (action === "stop") {
@@ -647,7 +666,7 @@ import {
         break;
       }
       case S.BUFFERING:
-        setBufferingUI(true);
+        if (startState !== "retry") setBufferingUI(true);
         break;
       case S.CUED:
         setPlayingUI(false);
@@ -657,7 +676,15 @@ import {
     }
   }
 
+  function cancelPendingSkip() {
+    if (skipTimer === null) return;
+    clearTimeout(skipTimer);
+    skipTimer = null;
+  }
+
   function onPlayerError(event) {
+    awaitingTrack = false;
+    startState = "idle";
     console.warn("YouTube error", event.data, currentSong()?.title, currentSong()?.youtubeId);
     setPlayingUI(false);
     stopProgressLoop();
@@ -687,10 +714,8 @@ import {
   function loadAndPlay(autoplay) {
     const song = currentSong();
     if (!song) return;
-    if (skipTimer) {
-      clearTimeout(skipTimer);
-      skipTimer = null;
-    }
+    cancelPendingSkip();
+    startState = autoplay && userStarted ? "pending" : "idle";
     updateMeta(song);
     setProgress(0, 0);
 
@@ -701,6 +726,7 @@ import {
     setBufferingUI(false);
 
     const payload = { videoId: song.youtubeId, startSeconds: START_SECONDS };
+    awaitingTrack = true;
     try {
       if (autoplay && userStarted) {
         player.loadVideoById(payload);
@@ -708,13 +734,24 @@ import {
         player.cueVideoById(payload);
       }
     } catch (err) {
+      awaitingTrack = false;
+      startState = "idle";
       console.error(err);
       showToast("Could not load track from YouTube");
     }
   }
 
   function togglePlay() {
+    requestPlayback("toggle");
+  }
+
+  function requestPlayback(action) {
     if (!ready || !player) {
+      if (action === "pause") {
+        userStarted = false;
+        setBufferingUI(false);
+        return;
+      }
       userStarted = true;
       updateMeta(currentSong());
       showToast("Connecting to YouTube…");
@@ -724,9 +761,16 @@ import {
     userStarted = true;
     const state = player.getPlayerState?.();
     const S = window.YT.PlayerState;
-    if (state === S.PLAYING || state === S.BUFFERING) {
-      player.pauseVideo();
-    } else {
+    // Pause and blocked starts can leave the iframe reporting stale state.
+    const active = state === S.PLAYING || state === S.BUFFERING;
+    if (active && (startState !== "retry" || action === "pause")) {
+      if (action !== "play") {
+        startState = state === S.BUFFERING ? "retry" : "idle";
+        player.pauseVideo();
+        if (state === S.BUFFERING) setPlayingUI(false);
+      }
+    } else if (action !== "pause") {
+      startState = "pending";
       player.playVideo();
     }
   }
