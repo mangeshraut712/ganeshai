@@ -441,6 +441,16 @@ a,
   backdrop-filter: blur(28px) saturate(145%);
 }
 
+.catalog-retry {
+  align-self: center;
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 24px;
+  background: var(--marigold);
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .player-topline {
   position: absolute;
   top: 0;

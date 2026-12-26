@@ -32,7 +32,15 @@ import {
 
   const SONGS = sanitizeCatalog(window.GANESH_SONGS);
   if (!SONGS.length) {
-    console.error("No songs loaded. Check songs.js");
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "alert");
+    notice.textContent = "Playlist unavailable. Check your connection and try again.";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "catalog-retry";
+    retry.textContent = "Retry loading playlist";
+    retry.addEventListener("click", () => window.location.reload());
+    document.getElementById("player-card").replaceChildren(notice, retry);
     return;
   }
 
