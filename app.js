@@ -32,14 +32,19 @@ import {
 
   const SONGS = sanitizeCatalog(window.GANESH_SONGS);
   if (!SONGS.length) {
-    const notice = document.createElement("p");
+    const notice = document.createElement("div");
     notice.setAttribute("role", "alert");
-    notice.textContent = "Playlist unavailable. Check your connection and try again.";
+    notice.textContent = window.GANESH_SONGS === undefined
+      ? "Playlist unavailable. The song list did not load."
+      : "Playlist unavailable. No usable songs were found.";
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "catalog-retry";
     retry.textContent = "Retry loading playlist";
-    retry.addEventListener("click", () => window.location.reload());
+    retry.addEventListener("click", () => {
+      retry.disabled = true;
+      window.location.reload();
+    }, { once: true });
     document.getElementById("player-card").replaceChildren(notice, retry);
     return;
   }
