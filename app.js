@@ -116,6 +116,7 @@ import {
   let order = SONGS.map((_, i) => i);
   let progressTimer = null;
   let scrubPointerId = null;
+  let confirmedProgress = { current: 0, duration: 0 };
   let skipTimer = null;
   let userStarted = false;
   let consecutiveErrors = 0;
@@ -327,18 +328,29 @@ import {
     }
   }
 
-  function setProgress(current, duration, previewFraction = null) {
+  function setProgress(current, duration) {
+    // Track changes and explicit seeks supersede an unfinished pointer gesture.
+    if (scrubPointerId !== null) finishScrub();
+    confirmedProgress = { current, duration };
+    renderProgress(confirmedProgress);
+  }
+
+  function finishScrub() {
+    scrubPointerId = null;
+    el.scrub.classList.remove("is-dragging");
+  }
+
+  function renderProgress({ current, duration }, previewFraction = null) {
     const d = Number.isFinite(duration) && duration > 0 ? duration : 0;
     const preview = previewFraction !== null;
-    if (!preview && scrubPointerId !== null) return;
     const c = preview ? d * previewFraction : clamp(current || 0, 0, d);
     const pct = (previewFraction ?? (d ? c / d : 0)) * 100;
-    const time = formatTime(c);
+    const time = preview && !d ? `${Math.round(pct)}%` : formatTime(c);
     const total = formatTime(d);
     el.fill.style.width = `${pct}%`;
     el.knob.style.left = `${pct}%`;
     el.scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
-    el.scrub.setAttribute("aria-valuetext", preview && !d ? `${Math.round(pct)}%` : `${time} of ${total}`);
+    el.scrub.setAttribute("aria-valuetext", preview && !d ? time : `${time} of ${total}`);
     el.currentTime.textContent = time;
     el.duration.textContent = total;
   }
@@ -354,12 +366,15 @@ import {
 
   function tickProgress() {
     if (scrubPointerId !== null) return;
+    const duration = playerDuration();
+    let current;
     try {
-      setProgress(player?.getCurrentTime?.(), playerDuration());
+      current = player?.getCurrentTime?.();
     } catch {
-      // The player may be mid-load when a drag is cancelled.
-      setProgress(0, 0);
+      // A transient read failure must not replace the last confirmed position.
     }
+    if (duration && Number.isFinite(current)) setProgress(current, duration);
+    else renderProgress(confirmedProgress);
   }
 
   function startProgressLoop() {
@@ -598,6 +613,7 @@ import {
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
           player.seekTo(0, true);
+          setProgress(0, playerDuration());
           player.playVideo();
         } else if (action === "stop") {
           showToast("End of playlist");
@@ -709,7 +725,7 @@ import {
     const action = previousAction({ currentTime, index, length: order.length });
     if (action.type === "restart" && player && typeof player.seekTo === "function") {
       player.seekTo(0, true);
-      setProgress(0, player.getDuration?.() || 0);
+      setProgress(0, playerDuration());
       return;
     }
     index = action.index;
@@ -727,7 +743,7 @@ import {
   function seekToFraction(frac) {
     const dur = playerDuration();
     if (!dur) {
-      setProgress(0, 0);
+      renderProgress(confirmedProgress);
       return;
     }
     const t = dur * frac;
@@ -741,19 +757,18 @@ import {
     if (e.pointerType === "mouse" && e.ctrlKey) return;
     scrubPointerId = e.pointerId;
     el.scrub.classList.add("is-dragging");
-    setProgress(0, playerDuration(), fractionFromEvent(e));
+    renderProgress({ duration: playerDuration() }, fractionFromEvent(e));
     e.preventDefault();
   }
 
   function onScrubMove(e) {
     if (e.pointerId !== scrubPointerId) return;
-    setProgress(0, playerDuration(), fractionFromEvent(e));
+    renderProgress({ duration: playerDuration() }, fractionFromEvent(e));
   }
 
   function onScrubEnd(e) {
     if (e.pointerId !== scrubPointerId) return;
-    scrubPointerId = null;
-    el.scrub.classList.remove("is-dragging");
+    finishScrub();
     if (e.type === "pointercancel") {
       tickProgress();
       return;

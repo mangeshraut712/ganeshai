@@ -619,23 +619,27 @@ function scrubHarness() {
   const seeks = [];
   const fill = { style: {} };
   const attributes = {};
+  const currentTime = {};
+  const classes = new Set();
   const player = { getDuration: () => 100, getCurrentTime: () => 10, seekTo: (time) => seeks.push(time) };
   const scrub = {
     setAttribute(name, value) { attributes[name] = value; },
-    classList: { add() {}, remove() {} },
+    classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
     querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, width: 100 }) }),
   };
   const controls = vm.runInNewContext(
     source.slice(source.indexOf("let progressTimer"), source.indexOf("const toast =")) +
     source.slice(source.indexOf("function setProgress"), source.indexOf("function startProgressLoop")) +
-    source.slice(source.indexOf("function fractionFromEvent"), source.indexOf("function onScrubKey")) +
-    "\n({ onScrubStart, onScrubMove, onScrubEnd, tickProgress })",
+    source.slice(source.indexOf("function loadAndPlay"), source.indexOf("function togglePlay")) +
+    source.slice(source.indexOf("function playPrev"), source.indexOf("function onScrubKey")) +
+    "\n({ onScrubStart, onScrubMove, onScrubEnd, tickProgress, playPrev, loadAndPlay })",
     {
-      ready: true, formatTime, player,
-      el: { scrub, fill, knob: { style: {} }, currentTime: {}, duration: {} },
+      ready: true, formatTime, player, previousAction, index: 0, order: [0],
+      currentSong: () => ({}), updateMeta() {},
+      el: { scrub, fill, knob: { style: {} }, currentTime, duration: {} },
     },
   );
-  return { ...controls, fill, seeks, attributes, player };
+  return { ...controls, fill, seeks, attributes, player, currentTime, classes };
 }
 
 test("a second pointer cannot move, cancel or finish another pointer's seek", () => {
@@ -720,12 +724,51 @@ test("seek preview keeps the slider and accessible time in sync until cancellati
 });
 
 test("seek preview falls back to percent when duration is unavailable and clears on release", () => {
-  const { onScrubStart, onScrubEnd, attributes, seeks, player } = scrubHarness();
+  const { onScrubStart, onScrubEnd, attributes, seeks, player, currentTime } = scrubHarness();
   player.getDuration = () => Infinity;
   onScrubStart({ pointerId: 1, clientX: 50, button: 0, preventDefault() {} });
   assert.equal(attributes["aria-valuenow"], "50");
   assert.equal(attributes["aria-valuetext"], "50%");
+  assert.equal(currentTime.textContent, "50%");
   onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
   assert.deepEqual(seeks, []);
   assert.equal(attributes["aria-valuenow"], "0");
 });
+
+test("seek progress survives a transient player read failure and resumes on the next tick", () => {
+  const { tickProgress, player, currentTime, attributes } = scrubHarness();
+  tickProgress();
+  player.getCurrentTime = () => { throw new Error("loading"); };
+  tickProgress();
+  assert.equal(currentTime.textContent, "0:10");
+  player.getCurrentTime = () => 13;
+  player.getDuration = () => { throw new Error("loading"); };
+  tickProgress();
+  assert.equal(attributes["aria-valuetext"], "0:10 of 1:40");
+  player.getDuration = () => 100;
+  tickProgress();
+  assert.equal(attributes["aria-valuetext"], "0:13 of 1:40");
+});
+
+test("a cancelled seek restores confirmed progress when the player cannot be read", () => {
+  const { onScrubStart, onScrubEnd, tickProgress, player, attributes, fill } = scrubHarness();
+  tickProgress();
+  onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+  player.getCurrentTime = () => { throw new Error("loading"); };
+  onScrubEnd({ type: "pointercancel", pointerId: 1 });
+  assert.equal(fill.style.width, "10%");
+  assert.equal(attributes["aria-valuetext"], "0:10 of 1:40");
+});
+
+for (const action of ["loadAndPlay", "playPrev"]) {
+  test(`${action} resets a seek preview and ignores the stale release`, () => {
+    const controls = scrubHarness();
+    controls.onScrubStart({ pointerId: 1, clientX: 75, button: 0, preventDefault() {} });
+    controls[action](false);
+    controls.onScrubEnd({ type: "pointerup", pointerId: 1, clientX: 50 });
+    assert.deepEqual(controls.seeks, action === "playPrev" ? [0] : []);
+    assert.equal(controls.classes.has("is-dragging"), false);
+    assert.equal(controls.fill.style.width, "0%");
+    assert.equal(controls.attributes["aria-valuenow"], "0");
+  });
+}
