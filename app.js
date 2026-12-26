@@ -118,6 +118,7 @@ import {
   let scrubPointerId = null;
   let confirmedProgress = { current: 0, duration: 0 };
   let skipTimer = null;
+  let startBlocked = false;
   let userStarted = false;
   let consecutiveErrors = 0;
 
@@ -184,8 +185,8 @@ import {
   function setupMediaSessionActions() {
     if (!("mediaSession" in navigator)) return;
     const actions = [
-      ["play", () => { if (!playing) togglePlay(); }],
-      ["pause", () => { if (playing) togglePlay(); }],
+      ["play", () => requestPlayback("play")],
+      ["pause", () => requestPlayback("pause")],
       ["previoustrack", () => playPrev()],
       ["nexttrack", () => playNext()],
       ["seekto", (details) => seekToTime(details.seekTime)],
@@ -561,7 +562,17 @@ import {
               setProgress(0, 0);
               resolve({ player, switched: plan.action !== "stay" });
             },
-            onStateChange,
+            onStateChange: (event) => {
+              if (ready && event.target === player) onStateChange(event);
+            },
+            onAutoplayBlocked: (event) => {
+              if (!ready || event.target !== player) return;
+              startBlocked = true;
+              cancelPendingSkip();
+              setPlayingUI(false);
+              stopProgressLoop();
+              showToast("Playback blocked. Press Play to try again.");
+            },
             onError: (event) => {
               if (settled && (!ready || event.target !== player)) return;
               onPlayerError(event);
@@ -593,23 +604,21 @@ import {
       return player;
     }
 
-    if (!playerPromise) {
-      setBufferingUI(true);
-      playerPromise = createPlayer().catch((error) => {
-        playerPromise = null;
-        ready = false;
-        player = null;
-        resetPlayerMount();
-        setBufferingUI(false);
-        throw error;
-      });
-    }
-
+    // Only one continuation may start playback. Commands during setup update
+    // userStarted, which also decides whether a changed selection is cued.
+    setBufferingUI(true);
+    if (playerPromise) return;
+    playerPromise = createPlayer();
     try {
       const result = await playerPromise;
-      if (autoplay && result && !result.switched) result.player.playVideo();
-      return result?.player ?? null;
+      if (autoplay && userStarted && !result.switched) result.player.playVideo();
+      return result.player;
     } catch (error) {
+      playerPromise = null;
+      ready = false;
+      player = null;
+      resetPlayerMount();
+      setBufferingUI(false);
       console.error(error);
       showToast("Could not reach YouTube. Check your connection.");
       return null;
@@ -620,6 +629,8 @@ import {
     const S = window.YT.PlayerState;
     switch (event.data) {
       case S.PLAYING:
+        startBlocked = false;
+        cancelPendingSkip();
         consecutiveErrors = 0;
         setPlayingUI(true);
         startProgressLoop();
@@ -657,6 +668,12 @@ import {
     }
   }
 
+  function cancelPendingSkip() {
+    if (skipTimer === null) return;
+    clearTimeout(skipTimer);
+    skipTimer = null;
+  }
+
   function onPlayerError(event) {
     console.warn("YouTube error", event.data, currentSong()?.title, currentSong()?.youtubeId);
     setPlayingUI(false);
@@ -687,10 +704,8 @@ import {
   function loadAndPlay(autoplay) {
     const song = currentSong();
     if (!song) return;
-    if (skipTimer) {
-      clearTimeout(skipTimer);
-      skipTimer = null;
-    }
+    cancelPendingSkip();
+    startBlocked = false;
     updateMeta(song);
     setProgress(0, 0);
 
@@ -714,7 +729,16 @@ import {
   }
 
   function togglePlay() {
+    requestPlayback("toggle");
+  }
+
+  function requestPlayback(action) {
     if (!ready || !player) {
+      if (action === "pause") {
+        userStarted = false;
+        setBufferingUI(false);
+        return;
+      }
       userStarted = true;
       updateMeta(currentSong());
       showToast("Connecting to YouTube…");
@@ -724,9 +748,11 @@ import {
     userStarted = true;
     const state = player.getPlayerState?.();
     const S = window.YT.PlayerState;
-    if (state === S.PLAYING || state === S.BUFFERING) {
-      player.pauseVideo();
-    } else {
+    // A blocked start may still report BUFFERING until the next explicit Play.
+    if (!startBlocked && (state === S.PLAYING || state === S.BUFFERING)) {
+      if (action !== "play") player.pauseVideo();
+    } else if (action !== "pause") {
+      startBlocked = false;
       player.playVideo();
     }
   }

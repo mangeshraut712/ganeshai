@@ -82,6 +82,8 @@ The in-page queue uses YouTube video IDs and metadata. The first song is **Ya Re
 
 No audio files are hosted in this repository. Playback remains on YouTube through the official [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference), and the source buttons link back to the listening platforms.
 
+If the browser blocks playback, press Play again to retry the same track. During buffering, the system Pause control stops the pending playback and Play leaves it running.
+
 ## 2026 project history
 
 ### 9 August 2026 — The idea takes shape
