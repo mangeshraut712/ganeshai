@@ -65,7 +65,7 @@ The name keeps the heart of the festival in the first word and gives the project
 ## What is included
 
 - Full-viewport Ganeshotsav artwork with dark readability overlays and restrained festive motion.
-- Favorites saved in this browser update across open tabs. If storage is unavailable, changes stay in the current tab.
+- Favorites saved in this browser update across open tabs. If storage is unavailable, changes stay in the current tab until saved or confirmed by a fresh read. When tabs make conflicting changes before either observes the other, an unsaved local choice takes priority in that tab.
 - A focused Marathi hero title: `गणेश महोत्सव`.
 - A liquid-glass music card with cover art, progress scrubbing, play/pause, previous/next, shuffle, mute, and playlist controls.
 - A hidden-by-default “mandap queue” with 30 Ganesh festival tracks.

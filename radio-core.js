@@ -153,9 +153,9 @@ export function createFavorites(knownIds, getStorage = () => window.localStorage
   let current = new Set();
 
   // Once shared storage reflects an edit, it no longer needs to be replayed.
-  function acknowledge(saved, previous) {
+  function acknowledge(saved) {
     for (const [id, selected] of pending) {
-      if (saved.has(id) === selected && previous?.has(id) !== selected) pending.delete(id);
+      if (saved.has(id) === selected) pending.delete(id);
     }
   }
 
@@ -185,15 +185,9 @@ export function createFavorites(knownIds, getStorage = () => window.localStorage
   }
 
   return {
-    refresh(savedValue, previousValue) {
-      // A queued notification may describe an intermediate save. Always render
-      // from the latest read, never from that older snapshot.
-      if (savedValue !== undefined && pending.size) {
-        const previous = new Set(parseFavorites(previousValue, knownIds));
-        acknowledge(new Set(parseFavorites(savedValue, knownIds)), previous);
-      }
-      return sync(false);
-    },
+    // A notification may predate a local edit. Only the current persisted
+    // selection can confirm that a pending change no longer needs saving.
+    refresh: () => sync(false),
     toggle(id) {
       // Apply the action shown to the user even if this tab missed an event.
       pending.set(id, !current.has(id));

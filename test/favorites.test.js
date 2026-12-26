@@ -110,7 +110,7 @@ test("a removal acknowledged elsewhere cannot erase a later re-add", () => {
   assert.deepEqual([...open().refresh()], [A, B]);
 });
 
-test("a queued event can acknowledge an edit even if the next update already arrived", () => {
+test("an unobserved intermediate save cannot establish which edit came last", () => {
   const { first, second, storage, open } = tabs();
   const write = storage.setItem;
   storage.setItem = () => { throw Error("unavailable"); };
@@ -119,9 +119,11 @@ test("a queued event can acknowledge an edit even if the next update already arr
   second.toggle(A);
   const acknowledgement = storage.value;
   second.toggle(A);
-  assert.deepEqual([...first.refresh(acknowledgement)], []);
+  // Both orderings deliver the same snapshots. Keep the local change until a
+  // current read confirms it, even if a matching intermediate save was missed.
+  assert.deepEqual([...first.refresh(acknowledgement)], [A]);
   first.toggle(B);
-  assert.deepEqual([...open().refresh()], [B]);
+  assert.deepEqual([...open().refresh()], [A, B]);
 });
 
 test("an older notification about another favorite cannot acknowledge a pending removal", () => {
@@ -133,4 +135,19 @@ test("an older notification about another favorite cannot acknowledge a pending 
   storage.setItem = write;
   // Queued before A was selected, this notification only added B.
   assert.deepEqual([...first.refresh(JSON.stringify([B]), "[]")], []);
+});
+
+test("an old add event cannot erase a newer unsaved addition of the same favorite", () => {
+  const { first, second, storage, open } = tabs();
+  second.toggle(A);
+  const oldAddition = storage.value;
+  second.toggle(A);
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error("quota"); };
+  first.toggle(A);
+  storage.setItem = write;
+  assert.deepEqual([...first.refresh(oldAddition, null)], [A]);
+  assert.deepEqual([...first.refresh("[]", oldAddition)], [A]);
+  first.toggle(B);
+  assert.deepEqual([...open().refresh()], [A, B]);
 });
