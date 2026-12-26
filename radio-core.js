@@ -147,6 +147,45 @@ export function parseFavorites(raw, knownIds) {
   return ids;
 }
 
+// Re-read shared storage for every edit, including edits before a storage event arrives.
+export function createFavorites(knownIds, getStorage = () => window.localStorage) {
+  const pending = new Map();
+  let current = new Set();
+
+  function sync(save) {
+    let storage;
+    try {
+      storage = getStorage();
+      current = new Set(parseFavorites(storage.getItem("ganesh_favs"), knownIds));
+    } catch {
+      // Never overwrite a selection we could not read.
+      storage = null;
+    }
+    for (const [id, selected] of pending) {
+      if (selected) current.add(id);
+      else current.delete(id);
+    }
+    if (save && storage) {
+      try {
+        storage.setItem("ganesh_favs", JSON.stringify([...current]));
+        pending.clear();
+      } catch {
+        // Carry unsaved edits forward if a later write succeeds.
+      }
+    }
+    return current;
+  }
+
+  return {
+    refresh: () => sync(false),
+    toggle(id) {
+      // Apply the action shown to the user even if this tab missed an event.
+      pending.set(id, !current.has(id));
+      return sync(true);
+    },
+  };
+}
+
 export function parseRepeatMode(value) {
   return value === "all" || value === "one" || value === "off" ? value : "off";
 }
