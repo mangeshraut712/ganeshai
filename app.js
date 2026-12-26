@@ -434,6 +434,12 @@ import {
     if (el.favCount) el.favCount.textContent = String(favorites.size);
     if (el.queueEmpty) el.queueEmpty.hidden = filteredIndices.length > 0;
 
+    // A shuffle changes play indices and replaces every row. Keep keyboard
+    // focus with the song, without moving it away from controls outside the list.
+    const focusedId = el.queueList.contains(document.activeElement)
+      ? document.activeElement.dataset.songId
+      : null;
+    let focusTarget;
     const rows = filteredIndices.map((songIndex) => {
       const song = SONGS[songIndex];
       const playIndex = order.indexOf(songIndex);
@@ -446,6 +452,8 @@ import {
       btn.type = "button";
       btn.className = "queue-item";
       btn.dataset.playIndex = String(playIndex);
+      btn.dataset.songId = song.id;
+      if (song.id === focusedId) focusTarget = btn;
       btn.setAttribute("aria-label", `Play ${song.title} by ${song.artist}`);
 
       const img = document.createElement("img");
@@ -494,6 +502,7 @@ import {
     });
     el.queueList.replaceChildren(...rows);
     highlightQueue();
+    focusTarget?.focus();
   }
 
   function highlightQueue() {
@@ -1047,6 +1056,10 @@ import {
   // ── Wire events ──────────────────────────────
   function bind() {
     el.play.addEventListener("click", togglePlay);
+    el.play.addEventListener("keydown", (event) => {
+      // A native button fires a click for each Enter keydown, including repeats.
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    });
     el.next.addEventListener("click", () => {
       userStarted = true;
       playNext();
