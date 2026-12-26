@@ -118,7 +118,7 @@ import {
   let scrubPointerId = null;
   let confirmedProgress = { current: 0, duration: 0 };
   let skipTimer = null;
-  let startBlocked = false;
+  let startState = "idle";
   let userStarted = false;
   let consecutiveErrors = 0;
 
@@ -552,6 +552,7 @@ import {
               clearTimeout(timer);
               ready = true;
               player = event.target;
+              startState = userStarted ? "pending" : "idle";
               applyVolume();
               if (plan.action === "load") {
                 player.loadVideoById({ videoId: plan.videoId, startSeconds: START_SECONDS });
@@ -566,8 +567,9 @@ import {
               if (ready && event.target === player) onStateChange(event);
             },
             onAutoplayBlocked: (event) => {
-              if (!ready || event.target !== player) return;
-              startBlocked = true;
+              if (!ready || event.target !== player || startState !== "pending") return;
+              if (playerMatchesSong() === false || player.getPlayerState?.() === window.YT.PlayerState.PLAYING) return;
+              startState = "blocked";
               cancelPendingSkip();
               setPlayingUI(false);
               stopProgressLoop();
@@ -629,7 +631,8 @@ import {
     const S = window.YT.PlayerState;
     switch (event.data) {
       case S.PLAYING:
-        startBlocked = false;
+        if (playerMatchesSong() === false) return;
+        startState = "idle";
         cancelPendingSkip();
         consecutiveErrors = 0;
         setPlayingUI(true);
@@ -648,6 +651,7 @@ import {
         stopProgressLoop();
         const action = endedAction({ repeatMode, index, length: order.length });
         if (action === "restart") {
+          startState = "pending";
           restartTrack(matches);
           player.playVideo();
         } else if (action === "stop") {
@@ -658,7 +662,7 @@ import {
         break;
       }
       case S.BUFFERING:
-        setBufferingUI(true);
+        if (startState !== "blocked") setBufferingUI(true);
         break;
       case S.CUED:
         setPlayingUI(false);
@@ -675,6 +679,7 @@ import {
   }
 
   function onPlayerError(event) {
+    startState = "idle";
     console.warn("YouTube error", event.data, currentSong()?.title, currentSong()?.youtubeId);
     setPlayingUI(false);
     stopProgressLoop();
@@ -705,7 +710,7 @@ import {
     const song = currentSong();
     if (!song) return;
     cancelPendingSkip();
-    startBlocked = false;
+    startState = autoplay && userStarted ? "pending" : "idle";
     updateMeta(song);
     setProgress(0, 0);
 
@@ -749,10 +754,13 @@ import {
     const state = player.getPlayerState?.();
     const S = window.YT.PlayerState;
     // A blocked start may still report BUFFERING until the next explicit Play.
-    if (!startBlocked && (state === S.PLAYING || state === S.BUFFERING)) {
-      if (action !== "play") player.pauseVideo();
+    if (state === S.PLAYING || (state === S.BUFFERING && startState !== "blocked")) {
+      if (action !== "play") {
+        startState = "idle";
+        player.pauseVideo();
+      }
     } else if (action !== "pause") {
-      startBlocked = false;
+      startState = "pending";
       player.playVideo();
     }
   }

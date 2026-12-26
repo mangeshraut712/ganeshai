@@ -24,16 +24,16 @@ function fixture() {
       loadYouTubeAPI: () => ({ Player: class {
         loadVideoById({ videoId }) { calls.push("load:" + videoId); }
         cueVideoById({ videoId }) { calls.push("cue:" + videoId); }
-        getPlayerState() { return playerStates.BUFFERING; }
+        getPlayerState() { return this.state ?? playerStates.BUFFERING; }
         playVideo() { calls.push("play"); }
         pauseVideo() { calls.push("pause"); }
         constructor(_id, { events }) { attempts.push({ events, target: this }); }
       } }),
       window: { location: { origin: "https://example.org" }, YT: { PlayerState: playerStates } },
       navigator: { mediaSession: { setActionHandler(name, fn) { actions[name] = fn; } } },
-      playerPromise: null, playing: false, startBlocked: false, ready: false, player: null, userStarted: true, skipTimer: null, consecutiveErrors: 0,
+      playerPromise: null, playing: false, startState: "idle", ready: false, player: null, userStarted: true, skipTimer: null, consecutiveErrors: 0,
       START_SECONDS: 0, PLAYER_READY_TIMEOUT_MS: 15000, order: [0, 1], index: 0, repeatMode: "off",
-      currentSong: () => ({ ...song }), playerMatchesSong: () => true,
+      currentSong: () => ({ ...song }), playerMatchesSong: () => !song.mismatch,
       setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
       clearTimeout(fn) { timers.delete(fn); },
       applyVolume() {}, updateMeta() {}, setProgress() {}, showToast() {},
@@ -136,4 +136,42 @@ for (const changed of [false, true]) {
       if (paused) assert.equal(f.states.at(-1), "idle");
     });
   }
+}
+
+test("buffering after a blocked start does not hide the retry action", async () => {
+  const f = fixture();
+  const active = await f.start();
+  active.events.onAutoplayBlocked(active);
+  active.events.onStateChange({ ...active, data: 3 });
+  assert.deepEqual(f.states, [false]);
+  f.actions.play();
+  active.events.onStateChange({ ...active, data: 3 });
+  assert.deepEqual(f.states, [false, "busy"]);
+});
+
+test("a late block cannot disable Pause after playback has started", async () => {
+  const f = fixture();
+  const active = await f.start();
+  active.target.state = 1;
+  active.events.onStateChange({ ...active, data: 1 });
+  active.events.onAutoplayBlocked(active);
+  f.actions.pause();
+  assert.deepEqual(f.states, [true]);
+  assert.deepEqual(f.calls, ["pause"]);
+});
+
+for (const event of ["block", "previous video playing"]) {
+  test(`a late ${event} cannot cancel the failed track's skip`, async () => {
+    const f = fixture();
+    const active = await f.start();
+    active.events.onError({ ...active, data: 5 });
+    if (event === "block") active.events.onAutoplayBlocked(active);
+    else {
+      f.song.mismatch = true;
+      active.events.onStateChange({ ...active, data: 1 });
+    }
+    f.advance();
+    assert.equal(f.skips(), 1);
+    assert.deepEqual(f.states, [false]);
+  });
 }
