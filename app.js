@@ -1203,7 +1203,11 @@ import {
       el.shankhBtn.addEventListener("click", soundShankh);
     }
     if (el.helpBtn) {
-      el.helpBtn.addEventListener("click", toggleHelpModal);
+      el.helpBtn.addEventListener("click", (event) => {
+        // WebKit does not focus clicked buttons. Give the native dialog a return target.
+        event.currentTarget.focus({ preventScroll: true });
+        toggleHelpModal();
+      });
     }
     if (el.closeHelpBtn) {
       el.closeHelpBtn.addEventListener("click", () => {
