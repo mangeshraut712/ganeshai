@@ -90,7 +90,6 @@ import {
     queueEmpty: $("queueEmpty"),
     favBtn: $("favBtn"),
     equalizer: $("equalizer"),
-    onlineCount: $("onlineCount"),
     toast: $("toast"),
     petals: $("petals"),
     bellBtn: $("bellBtn"),
@@ -998,17 +997,6 @@ import {
     }
   }
 
-  function fakePresence() {
-    const base = 12 + Math.floor(Math.random() * 40);
-    const tick = () => {
-      if (document.hidden) return;
-      const n = clamp(base + Math.floor(Math.random() * 9) - 4, 3, 99);
-      if (el.onlineCount) el.onlineCount.textContent = String(n);
-    };
-    tick();
-    setInterval(tick, 8000 + Math.random() * 6000);
-  }
-
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
     const register = () => {
@@ -1233,10 +1221,7 @@ import {
     registerServiceWorker();
 
     const startDecorations = () => {
-      const run = () => {
-        spawnPetals();
-        fakePresence();
-      };
+      const run = () => spawnPetals();
       if ("requestIdleCallback" in window) {
         window.requestIdleCallback(run, { timeout: 2000 });
       } else {
