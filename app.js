@@ -14,7 +14,7 @@ import {
   loadYouTubeAPI,
   moveTab,
   msUntilNextMinute,
-  parseFavorites,
+  createFavorites,
   parseMuted,
   parseRepeatMode,
   parseVolume,
@@ -69,10 +69,6 @@ import {
     }
   };
 
-  const readFavorites = () => new Set(
-    parseFavorites(storageGet("ganesh_favs", "[]"), SONGS.map((song) => song.id)),
-  );
-
   // ── DOM ──────────────────────────────────────
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -126,7 +122,8 @@ import {
   let repeatMode = parseRepeatMode(storageGet("ganesh_repeat", "off"));
   let volume = parseVolume(storageGet("ganesh_volume", "100"));
   let isMuted = parseMuted(storageGet("ganesh_muted", "false"));
-  let favorites = readFavorites();
+  const favoriteStore = createFavorites(SONGS.map((song) => song.id));
+  let favorites = favoriteStore.refresh();
   let searchQuery = "";
   let activeTab = "all"; // "all" | "favs"
   let order = SONGS.map((_, i) => i);
@@ -287,17 +284,15 @@ import {
   function toggleFavorite(songId) {
     const id = songId || currentSong()?.id;
     if (!id) return;
-    if (favorites.has(id)) {
-      favorites.delete(id);
-      showToast("Removed from favorites");
-    } else {
-      favorites.add(id);
-      showToast("Added to ❤️ Favorites");
-    }
+    favorites = favoriteStore.toggle(id);
+    showToast(favorites.has(id) ? "Added to ❤️ Favorites" : "Removed from favorites");
+    refreshFavoriteUI();
+  }
+
+  function refreshFavoriteUI() {
     const focusedItem = el.queueList?.contains(document.activeElement)
       ? document.activeElement.dataset.playIndex
       : undefined;
-    storageSet("ganesh_favs", JSON.stringify(Array.from(favorites)));
     updateFavUI();
     buildQueue();
     if (focusedItem !== undefined) {
@@ -1145,6 +1140,12 @@ import {
       });
     }
 
+    window.addEventListener("storage", (event) => {
+      if (event.key !== null && event.key !== "ganesh_favs") return;
+      favorites = favoriteStore.refresh();
+      refreshFavoriteUI();
+    });
+
     if (el.favBtn) {
       el.favBtn.addEventListener("click", () => toggleFavorite());
     }
@@ -1235,7 +1236,6 @@ import {
     scheduleClock();
     order = SONGS.map((_, songIndex) => songIndex);
     index = 0;
-    storageSet("ganesh_favs", JSON.stringify(Array.from(favorites)));
     updateMeta(currentSong(), { updateArtwork: false });
     bind();
     buildQueue();
